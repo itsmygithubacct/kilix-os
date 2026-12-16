@@ -102,19 +102,22 @@ changelog kilix-volume "$VOLUME_VERSION" \
 # --- kilix-dictation ------------------------------------------------------
 fetch "$VOICE_REPO" "$VOICE_COMMIT" "$work/dictation/git"
 tree="$work/dictation/kilix-dictation-$DICTATION_VERSION"
-mkdir -p "$tree/whistle"
+mkdir -p "$tree/vosk"
 git -C "$work/dictation/git" archive HEAD | tar -xf - -C "$tree"
-cd "$tree/whistle"
 get() { curl -fsSL -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
-get "$MODEL_URL/whistle.cact" whistle.cact "$MODEL_SHA256"
-get "$MODEL_URL/LICENSE" LICENSE "$APACHE_SHA256"
-get "$RUNTIME_URL/python/$RUNTIME_WHEEL" "$work/dictation/runtime.whl" "$RUNTIME_WHEEL_SHA256"
-python3 -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("needle/libneedle3.so"))' \
-    "$work/dictation/runtime.whl" > libneedle3.so
-echo "$RUNTIME_SHA256  libneedle3.so" | sha256sum -c -
+get "$MODEL_URL/$MODEL_NAME.zip" "$work/dictation/model.zip" "$MODEL_SHA256"
+get "$VOSK_WHEEL_URL" "$work/dictation/vosk.whl" "$VOSK_WHEEL_SHA256"
+python3 - "$work/dictation" "$tree/vosk" "$MODEL_NAME" <<'PY'
+import pathlib, sys, zipfile
+downloads, out, name = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+(out / "libvosk.so").write_bytes(zipfile.ZipFile(downloads / "vosk.whl").read("vosk/libvosk.so"))
+zipfile.ZipFile(downloads / "model.zip").extractall(out)
+(out / name).rename(out / "small-en-us")
+PY
 cp -r /packaging/kilix-dictation "$tree/debian"
 changelog kilix-dictation "$DICTATION_VERSION" \
-    "  * Dictation from kilix-voice ${VOICE_COMMIT:0:12} with the Whistle model included." "$tree/debian/changelog"
+    "  * Dictation from kilix-voice ${VOICE_COMMIT:0:12} with the Vosk small English model.
+  * Read aloud with eSpeak." "$tree/debian/changelog"
 (cd "$tree" && dpkg-buildpackage -us -uc)
 
 # --- tmux-cli -------------------------------------------------------------

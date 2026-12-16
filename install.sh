@@ -62,7 +62,7 @@ check() {
     }
     optional kilix-volume kilix-volume "volume widget"
     optional pactl pulseaudio-utils "sound"
-    optional kilix-voiced kilix-dictation "dictation"
+    optional kilix-voiced kilix-dictation "dictation and reading aloud"
     if [ -d /usr/share/kilix-content ]; then echo "ok       add-ons"
     else echo "warning  add-ons need the package kilix-content"; fi
     if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"
@@ -91,7 +91,7 @@ install_files() {
     # replaces, from one you changed, which it keeps.
     shipped="$dest/usr/share/kilix-os/config"
     install -d "$shipped"
-    for name in session.conf kilix.conf chrome.conf; do
+    for name in session.conf kilix.conf chrome.conf voice.json; do
         target="$dest/etc/kilix-os/$name"
         if [ -e "$target" ] && ! cmp -s "$here/config/$name" "$target" \
             && ! cmp -s "$shipped/$name" "$target"; then

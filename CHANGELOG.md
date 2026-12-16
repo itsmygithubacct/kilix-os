@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Dictation uses the Vosk small English model in place of Whistle, and
+  keeps up with speech on a slow processor.
+- A new widget reads the current pane aloud with eSpeak.
+- The voice service leaves memory about two seconds after its last use.
+- New settings file `/etc/kilix-os/voice.json`.
+
 ## 0.3.0
 
 - New `kilix-os` command. `kilix-os config` manages automatic login, sudo, users,

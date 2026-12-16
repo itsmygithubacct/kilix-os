@@ -45,16 +45,23 @@ if [ "$KILIX_OS_PERSIST" = 1 ] && [ -x "$broker" ] && [ -n "${XDG_RUNTIME_DIR:-}
     export KITTY_PTY_BROKER_STARTUP_TOKEN
 fi
 
-# Dictation: the kilix-dictation package holds the model and its runtime. The
-# voice service looks for models in the user's own directory, so link it there.
+# Speech: the kilix-dictation package holds the voice service, Vosk and its
+# model. The service looks for them in the user's own directory, so link them
+# there. It loads Vosk for one dictation at a time, and voice.json makes it exit
+# right after, so nothing stays in memory between uses.
 dictation=${KILIX_OS_DICTATION:-/usr/lib/kilix-dictation}
-if [ -r "$dictation/whistle/whistle.cact" ]; then
-    export KILIX_VOICE_WHISTLE_LIBRARY="$dictation/whistle/libneedle3.so"
+if [ -r "$dictation/vosk/libvosk.so" ]; then
+    [ ! -r "$conf_dir/voice.json" ] || export KILIX_VOICE_CONFIG="$conf_dir/voice.json"
     voice="${KILIX_DATA_HOME:-${KILIX_STORAGE_HOME:-${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix}/data}/voice"
-    if [ ! -e "$voice/models/whistle" ]; then
-        (umask 077; mkdir -p "$voice/models" && ln -sfn "$dictation/whistle" "$voice/models/whistle") \
-            || echo "kilix-os: dictation is off, $voice is not writable" >&2
-    fi
+    link() { # TARGET NAME: leaves anything already there alone
+        [ -e "$2" ] || (umask 077; mkdir -p "${2%/*}" && ln -sfn "$1" "$2")
+    }
+    { link "$dictation/vosk" "$voice/lib/current" \
+        && link "$dictation/vosk/small-en-us" "$voice/models/small-en-us"; } \
+        || echo "kilix-os: dictation is off, $voice is not writable" >&2
+    # Left behind by 0.2 and 0.3, which used another model.
+    old="$voice/models/whistle"
+    [ "$(readlink "$old")" != "$dictation/whistle" ] || [ -e "$old" ] || rm -f "$old"
 fi
 
 data="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os"

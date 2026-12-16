@@ -59,13 +59,19 @@ session "$tmp/conf"
 ! grep -q KITTY_PTY_BROKER "$tmp/out" || fail "persistence not switched off"
 
 # Dictation is wired up only when its package is there.
-! grep -q WHISTLE "$tmp/out" || fail "dictation set without its package"
-mkdir -p "$tmp/dictation/whistle"
-echo model > "$tmp/dictation/whistle/whistle.cact"
-session "$PWD/config"
-has "KILIX_VOICE_WHISTLE_LIBRARY=$tmp/dictation/whistle/libneedle3.so"
+! grep -q KILIX_VOICE "$tmp/out" || fail "dictation set without its package"
+mkdir -p "$tmp/dictation/vosk/small-en-us"
+echo library > "$tmp/dictation/vosk/libvosk.so"
+echo model > "$tmp/dictation/vosk/small-en-us/README"
 voice="$tmp/home/.local/gpu_terminal/kilix/data/voice"
-[ "$(cat "$voice/models/whistle/whistle.cact")" = model ] || fail "model not linked"
+(umask 077; mkdir -p "$voice/models"; ln -s "$tmp/dictation/whistle" "$voice/models/whistle")
+session "$PWD/config"
+has "KILIX_VOICE_CONFIG=$PWD/config/voice.json"
+python3 -c 'import json,sys; assert 0 < json.load(open(sys.argv[1]))["daemon"]["idle_seconds"] <= 5' config/voice.json \
+    || fail "the voice service would stay in memory"
+[ "$(cat "$voice/lib/current/libvosk.so")" = library ] || fail "library not linked"
+[ "$(cat "$voice/models/small-en-us/README")" = model ] || fail "model not linked"
+[ ! -L "$voice/models/whistle" ] || fail "old model link left behind"
 [ "$(stat -c %a "$voice")" = 700 ] || fail "voice directory mode"
 
 # Remote control is off until the user allows it.

@@ -20,12 +20,13 @@ a small set of files added to an existing Debian 13 system.
 - Keeps the other text consoles: `Ctrl+Alt+F2` is always a normal login.
 - Keeps shells alive through an engine crash and puts the first one back where
   it was, with a small memory limit per pane.
-- Shows volume, microphone, Wi-Fi, battery and clock at the end of the top bar.
+- Shows read-aloud, microphone, volume, Wi-Fi, battery and clock at the end of the top bar.
 - Includes [tmux](https://github.com/tmux/tmux), its command-line helper `tb`
   and `nmtui` for joining networks.
 - Has its own settings screens: `kilix-os config` and `kilix-os power-management`.
 - Locks the screen on request, when idle, or before sleep.
-- Takes dictation offline, with a 17 MB speech model included.
+- Takes dictation and reads the screen aloud, offline. Neither stays in memory
+  between uses.
 - Can show [the fire kitten](docs/boot-splash.png) while the machine starts.
 
 ## kilix-os or Plebian-OS?
@@ -38,7 +39,7 @@ system. kilix-os shares its terminal and leaves out the rest.
 | Session | systemd, cage, Kilix engine | LightDM, Xorg, Openbox, Pleb, Kilix |
 | Desktop | none | Kilix 95 |
 | Graphical programs | none set up | open in Kilix tabs |
-| Voice | dictation with one small English model | dictation and read-aloud, choice of models |
+| Voice | dictation with one small English model, read-aloud with eSpeak | a choice of models for both |
 | Games, app catalog | no | yes |
 | Telemetry sampler and session logs | off | on |
 | Install | files on an existing Debian 13 | installer ISO |
@@ -141,6 +142,7 @@ install those.
 | Widget | Click | Double-click |
 |---|---|---|
 | Volume | a small volume card | the full mixer |
+| Speaking head | read the current pane aloud, or stop | |
 | Microphone | start or stop dictation | |
 | Wi-Fi | the current connection | NetworkManager, to join a network |
 | Battery | charge and state | show or hide the percentage |
@@ -149,8 +151,16 @@ install those.
 **Dictation:** allow the microphone once by running `kilix-stt --grant-consent`
 in Kilix. After that, click the microphone and speak. The text appears at the
 prompt when you pause, and Enter is never pressed for you. Nothing you say leaves
-the computer. On a 2014 Celeron laptop, five seconds of speech take about seven
-seconds to recognise.
+the computer.
+
+Vosk is loaded when you start and unloaded when you stop. On a 2014 Celeron
+laptop that takes about two seconds, recognition keeps up with speech, and memory
+use peaks near 260 MB. `idle_seconds` in `/etc/kilix-os/voice.json` sets how long
+the voice service waits before it exits.
+
+**Reading aloud:** click the speaking head. `espeak-ng "text"` reads any text.
+`KILIX_VOICE_TTS_VOICE` (such as `en-gb`) and `KILIX_VOICE_TTS_RATE` (120, 150, 170,
+200 or 240) in `chrome.conf` set the voice and speed.
 
 A right-click on any widget but volume looks for the full Kilix settings, which
 kilix-os does not have, and says so. Hide a widget in `chrome.conf`.
@@ -161,6 +171,7 @@ kilix-os does not have, and says so. Hide a widget in `chrome.conf`.
 |---|---|
 | `/etc/kilix-os/kilix.conf` | engine settings and key bindings |
 | `/etc/kilix-os/chrome.conf` | which buttons and status items are shown |
+| `/etc/kilix-os/voice.json` | how long the voice service stays after use |
 | `/etc/kilix-os/session.conf` | persistent panes and their memory limit |
 | `~/.local/gpu_terminal/kilix-os/kilix.conf` | your own engine settings, read last |
 | `~/.local/gpu_terminal/kilix-os/power.conf` | your lock and sleep times, written by `kilix-os power-management` |
@@ -204,5 +215,5 @@ The widget symbols are finished drawings in `assets/widgets.ksym`, made once by
 the GPL version 3, and so is the voice service. kilix-os starts them and does not
 include their code, apart from the engine patch in `packaging/patches`, which is
 under the engine's license. Each release carries the matching source packages.
-The Whistle speech model and its runtime, by Cactus Compute, are under the Apache
-license 2.0. The boot picture is original artwork under the MIT license.
+The Vosk library and speech model, by Alpha Cephei, are under the Apache license
+2.0. eSpeak NG comes from Debian. The boot picture is original artwork under the MIT license.

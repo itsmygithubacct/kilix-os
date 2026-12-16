@@ -18,7 +18,7 @@ BASE = [("/usr/bin/cage", "cage", "shows Kilix full-screen"),
 KILIX = [("/usr/lib/kilix/engine/bin/kitty", "kilix-engine", "the terminal"),
          ("/usr/lib/kilix/native/kitty-pty-broker", "kilix-native", "keeps shells alive"),
          ("/usr/bin/kilix-volume", "kilix-volume", "volume mixer"),
-         ("/usr/bin/kilix-voiced", "kilix-dictation", "offline dictation"),
+         ("/usr/bin/kilix-voiced", "kilix-dictation", "dictation and reading aloud"),
          ("/usr/bin/tb", "tmux-cli", "the tb command"),
          ("/usr/share/kilix-content", "kilix-content", "add-ons"),
          ("/usr/bin/plebian-model-sizer", "plebian-model-sizer", "the model sizer")]

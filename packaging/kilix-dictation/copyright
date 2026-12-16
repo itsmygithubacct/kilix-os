@@ -6,12 +6,12 @@ Files: *
 Copyright: 2026 itsmygithubacct
 License: GPL-3
 
-Files: whistle/*
-Copyright: Cactus Compute
+Files: vosk/*
+Copyright: Alpha Cephei Inc.
 License: Apache-2.0
-Comment: The Whistle speech model and the prebuilt library that runs it, from
- https://huggingface.co/Cactus-Compute/whistle and
- https://huggingface.co/Cactus-Compute/needle3, unchanged.
+Comment: The Vosk small US English model 0.15 from
+ https://alphacephei.com/vosk/models and the prebuilt library from the vosk
+ 0.3.45 package on https://pypi.org/project/vosk/, unchanged.
 
 License: GPL-3
  On Debian systems the full text is in /usr/share/common-licenses/GPL-3.

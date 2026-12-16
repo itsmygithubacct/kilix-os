@@ -48,7 +48,7 @@ ADDONS = (
 # Only models that do something in kilix-os. The larger Ask models start coding
 # sessions and open Kilix apps, which needs the full `kilix` command.
 MODELS = (
-    Model("whistle", "Whistle: dictation", 16_941_056, 15_000_000, ""),
+    Model("small-en-us", "Vosk small: dictation", 41_205_931, 0, ""),
     Model("needle2", "Needle 2: looser wording in Ask", 14_888_896, 45_000_000, "kilix-needle", ("install",),
           note="You read its license and type an agreement before it downloads."),
 )
@@ -133,7 +133,7 @@ def link(program):
 
 def model_ready(model):
     if not model.needs:
-        return os.path.exists("/usr/lib/kilix-dictation/whistle/whistle.cact")
+        return os.path.exists("/usr/lib/kilix-dictation/vosk/libvosk.so")
     found = installer()
     if not found:
         return False
@@ -167,7 +167,7 @@ def rows():
 
 def model_rows():
     from .sizer import estimates
-    verdicts = estimates([(m.id, m.bytes, m.parameters) for m in MODELS])
+    verdicts = estimates([(m.id, m.bytes, m.parameters) for m in MODELS if m.needs])
 
     def one(model):
         ready = model_ready(model)

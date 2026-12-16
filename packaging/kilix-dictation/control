@@ -9,8 +9,9 @@ Homepage: https://github.com/itsmygithubacct/kilix-voice
 
 Package: kilix-dictation
 Architecture: amd64
-Depends: python3, pulseaudio-utils | alsa-utils, ${shlibs:Depends}, ${misc:Depends}
-Description: offline dictation for the Kilix terminal, with its speech model
- The Kilix voice service together with Whistle, a 17 MB English speech model
- that runs on the processor. Speech is recognised on this computer. The
- microphone stays closed until you allow it with kilix-stt --grant-consent.
+Depends: python3, espeak-ng, pulseaudio-utils | alsa-utils, ${shlibs:Depends}, ${misc:Depends}
+Description: offline dictation and reading aloud for the Kilix terminal
+ The Kilix voice service together with Vosk and its small English model, which
+ run on the processor. Speech is recognised on this computer. Reading aloud uses
+ eSpeak. The microphone stays closed until you allow it with
+ kilix-stt --grant-consent.
