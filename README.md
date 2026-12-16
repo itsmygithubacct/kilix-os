@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.2.1. There is no installer image: kilix-os is
+**Status:** 0.3.0. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -23,6 +23,8 @@ a small set of files added to an existing Debian 13 system.
 - Shows volume, microphone, Wi-Fi, battery and clock at the end of the top bar.
 - Includes [tmux](https://github.com/tmux/tmux), its command-line helper `tb`
   and `nmtui` for joining networks.
+- Has its own settings screens: `kilix-os config` and `kilix-os power-management`.
+- Locks the screen on request, when idle, or before sleep.
 - Takes dictation offline, with a 17 MB speech model included.
 - Can show [the fire kitten](docs/boot-splash.png) while the machine starts.
 
@@ -45,22 +47,23 @@ system. kilix-os shares its terminal and leaves out the rest.
 
 You need Debian 13 on AMD64 and a working display driver with OpenGL 3.3.
 
-Download the five `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
+Download the seven `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
 directory, then check and install them there:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install --no-install-recommends ./kilix-*.deb ./tmux-cli_*.deb \
-    tmux network-manager polkitd cage libpam-systemd \
+    ./plebian-model-sizer_*.deb physlock swayidle tmux network-manager polkitd cage libpam-systemd \
     libgl1-mesa-dri dbus-user-session fonts-dejavu-core \
     pulseaudio pulseaudio-utils
 ```
 
 tmux, `tb` (the `tmux-cli` package, from
-[tmux-browse](https://github.com/itsmygithubacct/tmux-browse)) and `nmtui` (part
-of NetworkManager) are required: `enable` refuses to continue without them.
+[tmux-browse](https://github.com/itsmygithubacct/tmux-browse)), `nmtui` (part of
+NetworkManager), the screen locker (`physlock` and `swayidle`) and the model
+sizer are required: `enable` refuses to continue without them.
 `kilix-volume`, `kilix-dictation` and the sound packages are only needed for
-their widgets. If you use PipeWire, keep it and leave out `pulseaudio`.
+their widgets, and `kilix-content` for add-ons. If you use PipeWire, keep it and leave out `pulseaudio`.
 
 NetworkManager does not take over a connection that is already set up in
 `/etc/network/interfaces`; move it yourself for `nmtui` and the Wi-Fi widget to
@@ -74,7 +77,7 @@ sudo ./install.sh install       # copies files; does not change how you log in
 sudo ./install.sh enable USER   # log USER in from the next boot
 ```
 
-**Updates:** Debian's own updates do not cover these five packages, because there
+**Updates:** Debian's own updates do not cover these seven packages, because there
 is no apt repository for them yet. Watch the Releases page, and install newer
 packages the same way.
 
@@ -93,8 +96,45 @@ removes the boot picture and the files. Settings in `/etc/kilix-os` are kept.
 
 Anyone who can reach the keyboard gets the logged-in user's session without a
 password. `enable` refuses root, and refuses a user who has passwordless sudo,
-because the two together give root to whoever opens the lid. There is no screen
-lock yet.
+because the two together give root to whoever opens the lid. `kilix-os config`
+can allow the pair after a warning.
+
+Autologin is not protected by the screen lock: a restart opens the session again
+without a password.
+
+## The kilix-os command
+
+| Command | What it does |
+|---|---|
+| `kilix-os config` | automatic login, sudo, users and passwords, Wi-Fi, time zone, keyboard, language, packages, add-ons, models |
+| `kilix-os power-management` | what the lid and power button do, lock and sleep when idle, brightness, Wi-Fi power saving |
+| `kilix-os size` | memory, processor and storage, and which models would fit |
+| `kilix-os lock` | lock the screen now, also on `Ctrl+Alt+L` |
+| `kilix-os addon ID` | install one add-on |
+| `kilix-os ask "show memory"` | a plain request, once the Kilix Ask add-on is installed |
+| `kilix-os check` | report what is missing |
+
+The screens run as you. A change to the whole machine goes through `sudo` and
+asks for your password. `--print` shows a page as text and changes nothing.
+
+**Lock:** the lock is a text screen that takes your password and blocks switching
+to another console. It needs an account with a password. The panel stays lit
+while locked. Remote logins are not affected. Out of the box nothing locks or sleeps on its own except the lid, which
+follows Debian's default and puts the machine to sleep.
+
+**Add-ons** come from the pinned
+[Kilix catalog](https://github.com/itsmygithubacct/kilix-content) and are
+installed for your user only: Kilix Ask, Help, a todo list, search, graphs, a PDF
+viewer, scheduled tasks, and a few small tools. They need `git` and `make`, which
+the screen offers to install. Kilix Ask finds files and shows system state. It can
+also open and close panes if you allow it under Add-ons; that lets any program
+running as you control Kilix, so it is off by default. Starting coding sessions
+and opening Kilix apps from Ask needs full Kilix.
+
+**Models:** dictation is included, and Needle 2 can be added to let Ask understand
+looser wording. The [Plebian model sizer](https://github.com/itsmygithubacct/kilix-system-monitor)
+also lists larger models to show what the machine could run. kilix-os does not
+install those.
 
 ## Widgets
 
@@ -123,6 +163,7 @@ kilix-os does not have, and says so. Hide a widget in `chrome.conf`.
 | `/etc/kilix-os/chrome.conf` | which buttons and status items are shown |
 | `/etc/kilix-os/session.conf` | persistent panes and their memory limit |
 | `~/.local/gpu_terminal/kilix-os/kilix.conf` | your own engine settings, read last |
+| `~/.local/gpu_terminal/kilix-os/power.conf` | your lock and sleep times, written by `kilix-os power-management` |
 
 | Keys | Action |
 |---|---|
@@ -130,6 +171,7 @@ kilix-os does not have, and says so. Hide a widget in `chrome.conf`.
 | `Alt+Arrows` | move between panes |
 | `Ctrl+Alt+Z` | maximize or restore the pane |
 | `Ctrl+Alt+W` | close the pane and end its shell |
+| `Ctrl+Alt+L` | lock the screen |
 | `Ctrl+Shift+T` | new page |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | previous / next page |
 
@@ -148,7 +190,7 @@ Edits to the settings files apply at the next login, or with `Ctrl+Shift+F5`.
 `sh tests/run.sh` runs the offline tests. They need no root, display or Kilix.
 The boot picture's sources are in [art/](art/README.md).
 
-`packaging/build.sh OUTDIR` rebuilds the five packages and their source packages in a Debian 13 container, from the public commits in
+`packaging/build.sh OUTDIR` rebuilds the seven packages and their source packages in a Debian 13 container, from the public commits in
 [packaging/pins.env](packaging/pins.env). It adds one
 [engine patch](packaging/patches/drawn-symbols.patch).
 

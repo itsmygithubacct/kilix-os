@@ -1,0 +1,8 @@
+#!/bin/sh
+# The part of the `kilix` command that Kilix Ask uses: remote control of the
+# running engine. The rest of `kilix` is not in kilix-os.
+set -eu
+case "${1:-}" in
+    @) shift; exec "${KILIX_OS_KITTEN:-/usr/lib/kilix/engine/bin/kitten}" @ "$@" ;;
+    *) echo "kilix-os does not have 'kilix ${1:-}'; that needs full Kilix" >&2; exit 2 ;;
+esac

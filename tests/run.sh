@@ -7,10 +7,11 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"; }; }
 
-for f in install.sh session/kilix-os-session tests/run.sh; do sh -n "$f"; done
-for f in packaging/build.sh packaging/build-inside.sh; do bash -n "$f"; done
+python3 -B tests/test_cli.py
+for f in install.sh session/kilix-os-session session/kilix-remote tests/run.sh; do sh -n "$f"; done
+for f in session/kilix-os-idle packaging/build.sh packaging/build-inside.sh; do bash -n "$f"; done
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -x install.sh session/kilix-os-session tests/run.sh packaging/*.sh
+    shellcheck -x install.sh session/* tests/run.sh packaging/*.sh
 fi
 
 # A stand-in engine that prints its arguments and the environment it was given.
@@ -67,6 +68,26 @@ voice="$tmp/home/.local/gpu_terminal/kilix/data/voice"
 [ "$(cat "$voice/models/whistle/whistle.cact")" = model ] || fail "model not linked"
 [ "$(stat -c %a "$voice")" = 700 ] || fail "voice directory mode"
 
+# Remote control is off until the user allows it.
+! grep -q remote_control "$tmp/out" || fail "remote control is on by default"
+: > "$tmp/home/.local/gpu_terminal/kilix-os/remote-control"
+session "$PWD/config"
+has "arg=allow_remote_control=socket-only"
+
+# The idle watcher must let go of inherited files and end with the session, or
+# cage never notices that the engine has gone.
+mkdir -p "$tmp/fake"
+printf '#!/bin/sh\nsleep 1\n' > "$tmp/fake/swayidle"; chmod +x "$tmp/fake/swayidle"
+mkfifo "$tmp/pipe"
+(sleep 2 & echo $! > "$tmp/parent"; wait) &
+sleep 0.5
+start=$(date +%s)
+(PATH="$tmp/fake:$PATH" HOME="$tmp/home" session/kilix-os-idle guard "$(cat "$tmp/parent")" 7> "$tmp/pipe" > /dev/null 2>&1 &)
+timeout 5 cat "$tmp/pipe" > /dev/null || fail "idle watcher holds inherited files"
+[ $(($(date +%s) - start)) -le 1 ] || fail "idle watcher let go too late"
+sleep 4
+! pgrep -f "kilix-os-idle guard $(cat "$tmp/parent")\$" > /dev/null || fail "idle watcher outlived the session"
+
 # A missing engine is a clear error, not a blank screen.
 rc=0
 KILIX_OS_ENGINE="$tmp/none" session/kilix-os-session 2> "$tmp/err" || rc=$?
@@ -77,6 +98,8 @@ grep -q 'engine not found' "$tmp/err" || fail "missing engine message"
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
 [ -s "$tmp/root/usr/share/plymouth/themes/kilix-os/kilix-os.script" ] || fail "theme not installed"
 cmp -s assets/widgets.ksym "$tmp/root/usr/share/kilix-os/widgets.ksym" || fail "symbols not installed"
+[ "$("$tmp/root/usr/bin/kilix-os" version)" != "" ] || fail "command does not start"
+[ -x "$tmp/root/usr/lib/kilix-os/kilix-os-setup" ] || fail "setup copy missing"
 echo '# mine' >> "$tmp/root/etc/kilix-os/kilix.conf"
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
 grep -q '# mine' "$tmp/root/etc/kilix-os/kilix.conf" || fail "edited settings overwritten"
@@ -87,6 +110,8 @@ DESTDIR="$tmp/root" ./install.sh install > /dev/null
 cmp -s config/chrome.conf "$tmp/root/etc/kilix-os/chrome.conf" || fail "unedited settings not upgraded"
 DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
 [ ! -e "$tmp/root/usr/lib/systemd/system/kilix-os@.service" ] || fail "unit left behind"
+[ ! -e "$tmp/root/usr/lib/kilix-os" ] || fail "command files left behind"
+[ ! -L "$tmp/root/usr/bin/kilix-os" ] || fail "command link left behind"
 [ ! -e "$tmp/root/usr/share/plymouth/themes/kilix-os" ] || fail "theme left behind"
 [ -e "$tmp/root/etc/kilix-os/kilix.conf" ] || fail "uninstall removed settings"
 

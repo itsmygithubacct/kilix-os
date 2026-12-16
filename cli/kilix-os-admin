@@ -1,0 +1,269 @@
+#!/usr/bin/python3 -I
+"""Make one system change for the kilix-os command. Runs as root, through sudo.
+
+Every argument is checked here, whatever the caller checked. Nothing goes
+through a shell.
+"""
+import argparse
+import grp
+import os
+import pwd
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.environ.get("KILIX_OS_TEST_ROOT", "") if os.getuid() != 0 else ""
+LOGIND = "/etc/systemd/logind.conf.d/50-kilix-os.conf"
+WIFI_LINK = "/etc/udev/rules.d/80-kilix-os-wifi.rules"
+WIFI_RADIO = "/etc/NetworkManager/conf.d/80-kilix-os-wifi.conf"
+SUDOERS = "/etc/sudoers.d/kilix-os-nopasswd-"
+SETUP = "/usr/lib/kilix-os/kilix-os-setup"
+LID_KEYS = ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
+            "HandlePowerKey")
+ACTIONS = ("ignore", "lock", "suspend", "hibernate", "poweroff")
+DESK_GROUPS = ("audio", "video", "plugdev", "netdev", "bluetooth")
+RECONFIGURE = ("tzdata", "keyboard-configuration", "locales")
+BASE = ("cage", "tmux", "network-manager", "polkitd", "pulseaudio-utils", "physlock",
+        "swayidle", "plymouth", "plymouth-label")
+ADDON_TOOLS = ("git", "make", "ca-certificates")
+
+
+def die(text):
+    sys.exit(f"kilix-os: {text}")
+
+
+def run(*argv, check=True, **kw):
+    if ROOT:
+        print("would run:", *argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    done = subprocess.run(argv, **kw)
+    if check and done.returncode:
+        die(f"{argv[0]} failed with status {done.returncode}")
+    return done
+
+
+def write(path, text, mode=0o644):
+    """Replace a file in one step, so a crash never leaves half of one."""
+    path = ROOT + path
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".kilix-os-")
+    with os.fdopen(fd, "w") as out:
+        out.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def remove(path):
+    try:
+        os.unlink(ROOT + path)
+    except FileNotFoundError:
+        pass
+
+
+def read(path):
+    try:
+        with open(ROOT + path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def account(name):
+    """An existing ordinary account."""
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", name):
+        die(f"not a valid user name: {name!r}")
+    try:
+        user = pwd.getpwnam(name)
+    except KeyError:
+        die(f"no such user: {name}")
+    if not 1000 <= user.pw_uid < 60000:
+        die(f"{name} is a system account")
+    return user
+
+
+def autologin_user():
+    folder = ROOT + "/etc/systemd/system/multi-user.target.wants"
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        if m := re.fullmatch(r"kilix-os@(.+)\.service", name):
+            return m[1]
+    return None
+
+
+def admins():
+    group = grp.getgrnam("sudo")
+    return {u.pw_name for u in pwd.getpwall()
+            if u.pw_name in group.gr_mem or u.pw_gid == group.gr_gid}
+
+
+def power_set(a):
+    values = dict(re.findall(r"^(\w+)=(\w+)$", read(LOGIND), re.M))
+    values[a.key] = a.value
+    write(LOGIND, "# Written by kilix-os power-management.\n[Login]\n"
+          + "".join(f"{k}={values[k]}\n" for k in LID_KEYS if k in values))
+    # HUP makes logind read its settings again. A restart is not needed.
+    run("systemctl", "kill", "--signal=HUP", "systemd-logind.service")
+
+
+def wifi_devices():
+    base = "/sys/class/net"
+    for dev in sorted(os.listdir(base)):
+        if os.path.isdir(f"{base}/{dev}/wireless"):
+            yield dev, f"{base}/{dev}/device/link/l1_aspm"
+
+
+def wifi_link(a):
+    if a.state == "on":
+        remove(WIFI_LINK)
+    else:
+        write(WIFI_LINK, "# Written by kilix-os power-management: no PCIe link power saving for Wi-Fi.\n"
+              'ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x028000", ATTR{link/l1_aspm}="0"\n')
+    run("udevadm", "control", "--reload")
+    for _dev, path in wifi_devices():
+        if not ROOT and os.path.exists(path):
+            with open(path, "w") as f:
+                f.write("1" if a.state == "on" else "0")
+
+
+def wifi_radio(a):
+    write(WIFI_RADIO, "# Written by kilix-os power-management. 2 is off, 3 is on.\n"
+          f"[connection]\nwifi.powersave={3 if a.state == 'on' else 2}\n")
+    run("nmcli", "general", "reload")
+    print("This applies the next time Wi-Fi connects.")
+
+
+def autologin(a):
+    if a.user == "off":
+        run(SETUP, "disable")
+        return
+    account(a.user)
+    env = dict(os.environ)
+    if a.accept_nopasswd:
+        env["KILIX_OS_ALLOW_NOPASSWD"] = "1"
+    run(SETUP, "enable", a.user, env=env)
+
+
+def nopasswd(a):
+    account(a.user)
+    path = SUDOERS + a.user
+    if a.state == "off":
+        remove(path)
+        return
+    if autologin_user() == a.user and not a.accept_autologin:
+        die(f"{a.user} logs in automatically, so this would give root to anyone at the "
+            "keyboard. Add --accept-autologin to do it anyway.")
+    text = f"# Written by kilix-os config.\n{a.user} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    if not ROOT:
+        check = subprocess.run(["visudo", "-cf", "-"], input=text, text=True, capture_output=True)
+        if check.returncode:
+            die("visudo refused the rule; nothing changed")
+    write(path, text, 0o440)
+
+
+def user_add(a):
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", a.user):
+        die("use lower-case letters, digits, - and _, starting with a letter")
+    try:
+        pwd.getpwnam(a.user)
+        die(f"{a.user} exists already")
+    except KeyError:
+        pass
+    run("adduser", "--disabled-password", "--comment", "", a.user)
+    have = [g for g in DESK_GROUPS if any(x.gr_name == g for x in grp.getgrall())]
+    run("usermod", "-aG", ",".join(have), a.user)
+    if run("passwd", a.user, check=False).returncode:
+        die(f"{a.user} was created but has no password yet, so it cannot log in")
+
+
+def user_del(a):
+    user = account(a.user)
+    if a.user == os.environ.get("SUDO_USER"):
+        die("you cannot delete the account you are using")
+    if a.user == autologin_user():
+        die(f"{a.user} logs in automatically; change that first")
+    if admins() == {a.user}:
+        die(f"{a.user} is the only administrator")
+    if subprocess.run(["pgrep", "-u", str(user.pw_uid)], stdout=subprocess.DEVNULL).returncode == 0:
+        die(f"{a.user} is logged in or has programs running")
+    remove(SUDOERS + a.user)
+    # Not deluser: its --remove-home needs the full perl package.
+    run("userdel", *(["--remove"] if a.remove_home else []), a.user)
+
+
+def user_admin(a):
+    account(a.user)
+    if a.state == "on":
+        run("usermod", "-aG", "sudo", a.user)
+    elif admins() == {a.user}:
+        die(f"{a.user} is the only administrator")
+    else:
+        remove(SUDOERS + a.user)
+        run("gpasswd", "-d", a.user, "sudo")
+
+
+def password(a):
+    account(a.user)
+    run("passwd", a.user)
+
+
+def hostname(a):
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", a.name):
+        die("use lower-case letters, digits and -")
+    old = os.uname().nodename
+    run("hostnamectl", "set-hostname", a.name)
+    lines = read("/etc/hosts").splitlines()
+    out, seen = [], False
+    for line in lines:
+        if re.match(r"127\.0\.1\.1\s", line):
+            names = [a.name if n == old else n for n in line.split()[1:]]
+            line, seen = "127.0.1.1\t" + " ".join(dict.fromkeys([a.name, *names])), True
+        out.append(line)
+    if not seen:
+        out.append(f"127.0.1.1\t{a.name}")
+    write("/etc/hosts", "\n".join(out) + "\n")
+
+
+def packages(a):
+    if a.what == "update":
+        run("apt-get", "update")
+        run("apt-get", "upgrade")
+        return
+    names = BASE if a.what == "base" else ADDON_TOOLS
+    run("apt-get", "update")
+    run("apt-get", "install", "--no-install-recommends", *names)
+
+
+def main():
+    p = argparse.ArgumentParser(prog="kilix-os-admin", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="verb", required=True)
+
+    def verb(name, func, *args):
+        s = sub.add_parser(name)
+        s.set_defaults(func=func)
+        for arg, kw in args:
+            s.add_argument(arg, **kw)
+    on_off = ("state", {"choices": ("on", "off")})
+    user = ("user", {})
+    flag = {"action": "store_true"}
+    verb("power", power_set, ("key", {"choices": LID_KEYS}), ("value", {"choices": ACTIONS}))
+    verb("wifi-link", wifi_link, on_off)
+    verb("wifi-radio", wifi_radio, on_off)
+    verb("autologin", autologin, user, ("--accept-nopasswd", flag))
+    verb("splash", lambda a: run(SETUP, "splash", a.state), on_off)
+    verb("nopasswd", nopasswd, user, on_off, ("--accept-autologin", flag))
+    verb("user-add", user_add, user)
+    verb("user-del", user_del, user, ("--remove-home", flag))
+    verb("user-admin", user_admin, user, on_off)
+    verb("password", password, user)
+    verb("hostname", hostname, ("name", {}))
+    verb("reconfigure", lambda a: run("dpkg-reconfigure", a.what), ("what", {"choices": RECONFIGURE}))
+    verb("packages", packages, ("what", {"choices": ("base", "addon-tools", "update")}))
+    a = p.parse_args()
+    if os.getuid() != 0 and not ROOT:
+        die("run this as root")
+    os.umask(0o022)
+    a.func(a)
+
+
+if __name__ == "__main__":
+    main()

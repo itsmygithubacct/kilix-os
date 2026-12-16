@@ -57,8 +57,22 @@ if [ -r "$dictation/whistle/whistle.cact" ]; then
     fi
 fi
 
+data="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os"
+
+# Idle lock and sleep. The watcher is restarted when the kilix-os command has
+# changed its settings. It ends with the session.
+idle=${KILIX_OS_IDLE:-/usr/lib/kilix-os/kilix-os-idle}
+if [ -x "$idle" ] && command -v swayidle > /dev/null 2>&1; then
+    "$idle" guard $$ &
+fi
+
+# Remote control of the engine is off unless the user allowed it for Kilix Ask.
+if [ -e "$data/remote-control" ]; then
+    set -- -o allow_remote_control=socket-only -o listen_on=unix:@kilix-os "$@"
+fi
+
 cd "$HOME"
-user_conf="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os/kilix.conf"
+user_conf="$data/kilix.conf"
 if [ -r "$user_conf" ]; then
     # Read last, so the user's settings win.
     set -- --config "$user_conf" "$@"

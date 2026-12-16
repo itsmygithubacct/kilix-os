@@ -1,0 +1,161 @@
+"""Offline tests of the kilix-os command. No root, display or engine is needed."""
+import curses
+import os
+import pathlib
+import pwd
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+TOP = pathlib.Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(TOP / "cli"))
+HOME = tempfile.TemporaryDirectory()
+os.environ.update(GPU_TERMINAL_HOME=HOME.name, KILIX_OS_CONTENT="/nonexistent")
+from kilix_os import addons, config, power, sizer, system, ui  # noqa: E402
+
+ME = pwd.getpwuid(os.getuid()).pw_name
+
+
+class Admin(unittest.TestCase):
+    """The root helper, writing below a test directory instead of /."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = pathlib.Path(self.dir.name)
+        (self.root / "etc").mkdir()
+
+    def admin(self, *args):
+        return subprocess.run([sys.executable, TOP / "cli/kilix-os-admin", *args], text=True,
+                              capture_output=True, env={**os.environ, "KILIX_OS_TEST_ROOT": self.dir.name})
+
+    def test_power_keeps_the_other_settings(self):
+        self.assertEqual(self.admin("power", "HandleLidSwitch", "lock").returncode, 0)
+        self.assertEqual(self.admin("power", "HandlePowerKey", "ignore").returncode, 0)
+        text = (self.root / "etc/systemd/logind.conf.d/50-kilix-os.conf").read_text()
+        self.assertIn("[Login]\nHandleLidSwitch=lock\nHandlePowerKey=ignore\n", text)
+
+    def test_bad_values_are_refused(self):
+        for args in (("power", "KillUserProcesses", "yes"), ("power", "HandleLidSwitch", "x\ny"),
+                     ("user-add", "Bad Name"), ("user-add", "--help=x"), ("user-add", "a/b"),
+                     ("nopasswd", "root", "on"), ("nopasswd", "ALL", "on"), ("password", "root"),
+                     ("hostname", "a b"), ("hostname", "-x"), ("reconfigure", "bash"), ("packages", "vim")):
+            with self.subTest(args):
+                self.assertNotEqual(self.admin(*args).returncode, 0)
+        self.assertEqual(list((self.root / "etc").iterdir()), [])
+
+    @unittest.skipUnless(1000 <= os.getuid() < 60000, "needs an ordinary account")
+    def test_nopasswd_and_autologin_need_a_second_yes(self):
+        wants = self.root / "etc/systemd/system/multi-user.target.wants"
+        wants.mkdir(parents=True)
+        (wants / f"kilix-os@{ME}.service").touch()
+        rule = self.root / f"etc/sudoers.d/kilix-os-nopasswd-{ME}"
+        self.assertNotEqual(self.admin("nopasswd", ME, "on").returncode, 0)
+        self.assertFalse(rule.exists())
+        self.assertEqual(self.admin("nopasswd", ME, "on", "--accept-autologin").returncode, 0)
+        self.assertEqual(rule.stat().st_mode & 0o777, 0o440)
+        self.assertEqual(self.admin("nopasswd", ME, "off").returncode, 0)
+        self.assertFalse(rule.exists())
+        self.assertNotEqual(self.admin("user-del", ME).returncode, 0)
+
+    def test_hostname_updates_hosts(self):
+        (self.root / "etc/hosts").write_text("127.0.0.1\tlocalhost\n")
+        self.assertEqual(self.admin("hostname", "small-pc").returncode, 0)
+        self.assertEqual((self.root / "etc/hosts").read_text(), "127.0.0.1\tlocalhost\n127.0.1.1\tsmall-pc\n")
+
+
+class Idle(unittest.TestCase):
+    def watch(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "kilix-os").mkdir()
+            (tmp / "kilix-os/power.conf").write_text(text)
+            fake = tmp / "swayidle"
+            fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            fake.chmod(0o755)
+            return subprocess.run([TOP / "session/kilix-os-idle"], text=True, capture_output=True,
+                                  env={"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": str(tmp),
+                                       "GPU_TERMINAL_HOME": str(tmp), "KILIX_OS_LIB": "/L"}).stdout.splitlines()
+
+    def test_defaults_only_answer_lock_requests(self):
+        self.assertEqual(self.watch(""), ["-w", "lock", "/L/kilix-os-idle lock"])
+
+    def test_settings(self):
+        self.assertEqual(self.watch("LOCK_AFTER=5\nSLEEP_BATTERY=10\nLOCK_ON_SLEEP=1\n"), [
+            "-w", "lock", "/L/kilix-os-idle lock", "timeout", "300", "/L/kilix-os-idle lock",
+            "timeout", "600", "/L/kilix-os-idle sleep battery", "before-sleep", "/L/kilix-os-idle lock"])
+
+    def test_the_file_is_not_executed(self):
+        self.assertEqual(len(self.watch("LOCK_AFTER=$(touch x)\nPATH=/x\nLOCK_AFTER=1;id\n")), 3)
+
+
+class Pages(unittest.TestCase):
+    def test_every_page_renders(self):
+        for build in (config.rows, config.login_rows, config.user_rows, config.network_rows, config.region_rows,
+                      config.package_rows, config.addon_rows, addons.model_rows, power.rows, sizer.rows):
+            with self.subTest(build.__name__):
+                rows = build()
+                self.assertTrue(rows)
+                self.assertTrue(all(isinstance(r, ui.Row) and isinstance(r.value, str) for r in rows))
+                ui.text_page("x", rows)
+
+    def test_settings_survive_a_round_trip(self):
+        system.save(power.CONF, {**power.DEFAULTS, "LOCK_AFTER": "5"})
+        self.assertEqual(next(r.value for r in power.rows() if r.label == "Lock when idle"), "After 5 minutes")
+
+    def test_no_lock_for_a_user_without_a_password(self):
+        with mock.patch.object(system, "has_password", return_value=False), \
+                mock.patch.object(system, "have", return_value=True):
+            self.assertIn("no password", power.lock_problem())
+
+
+class FakeWindow:
+    """Feeds keys to a Screen and remembers what was drawn."""
+
+    def __init__(self, keys):
+        self.keys, self.drawn = list(keys), []
+
+    def getmaxyx(self):
+        return 24, 80
+
+    def addnstr(self, _y, _x, text, n, _attr=0):
+        self.drawn.append(text[:n])
+
+    def getch(self):
+        return self.keys.pop(0)
+
+    def keypad(self, _on): pass
+    def erase(self): pass
+    def refresh(self): pass
+
+
+class Keys(unittest.TestCase):
+    def screen(self, *keys):
+        names = ("curs_set", "set_escdelay", "has_colors", "mousemask", "mouseinterval")
+        for name in names:
+            patch = mock.patch.object(curses, name, return_value=False)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return ui.Screen(FakeWindow(keys))
+
+    def test_confirm_defaults_to_cancel(self):
+        self.assertFalse(self.screen(10).confirm("Sure?", ["a"]))
+        self.assertTrue(self.screen(curses.KEY_DOWN, 10).confirm("Sure?", ["a"]))
+        self.assertFalse(self.screen(27).confirm("Sure?", ["a"]))
+
+    def test_choose_starts_at_the_current_value(self):
+        options = [("a", "A"), ("b", "B"), ("c", "C")]
+        self.assertEqual(self.screen(10).choose("t", options, "b"), "b")
+        self.assertEqual(self.screen(curses.KEY_DOWN, 10).choose("t", options, "b"), "c")
+        self.assertIsNone(self.screen(27).choose("t", options, "b"))
+
+    def test_text_entry(self):
+        self.assertEqual(self.screen(ord("a"), ord("x"), 127, ord("b"), 10).ask("t", "p"), "ab")
+        self.assertIsNone(self.screen(ord("a"), 27).ask("t", "p"))
+
+
+if __name__ == "__main__":
+    unittest.main()

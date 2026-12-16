@@ -127,10 +127,31 @@ changelog tmux-cli "$TMUX_CLI_VERSION" \
     "  * The tb command, from tmux-cli ${TMUX_CLI_COMMIT:0:12}." "$tree/debian/changelog"
 (cd "$tree" && dpkg-buildpackage -us -uc)
 
+# --- kilix-content --------------------------------------------------------
+# It carries its own packaging.
+fetch "$CONTENT_REPO" "$CONTENT_COMMIT" "$work/content/git"
+tree="$work/content/kilix-content-$CONTENT_VERSION"
+mkdir "$tree"
+git -C "$work/content/git" archive HEAD | tar -xf - -C "$tree"
+rm "$tree/debian/changelog"
+changelog kilix-content "$CONTENT_VERSION" \
+    "  * The catalog and installer, from kilix-content ${CONTENT_COMMIT:0:12}." "$tree/debian/changelog"
+(cd "$tree" && dpkg-buildpackage -us -uc)
+
+# --- plebian-model-sizer --------------------------------------------------
+fetch "$SIZER_REPO" "$SIZER_COMMIT" "$work/sizer/git"
+tree="$work/sizer/plebian-model-sizer-$SIZER_VERSION"
+mkdir "$tree"
+git -C "$work/sizer/git" archive HEAD:components plebian-model-sizer plebian-hardware | tar -xf - -C "$tree"
+cp -r /packaging/plebian-model-sizer "$tree/debian"
+changelog plebian-model-sizer "$SIZER_VERSION" \
+    "  * The model sizer, from kilix-system-monitor ${SIZER_COMMIT:0:12}." "$tree/debian/changelog"
+(cd "$tree" && dpkg-buildpackage -us -uc)
+
 # --- collect --------------------------------------------------------------
 cd "$work"
 cp engine/*.deb engine/*.dsc engine/*.orig.tar.xz engine/*.debian.tar.xz "$release/"
-for part in native volume dictation tmux; do
+for part in native volume dictation tmux content sizer; do
     cp "$part"/*.deb "$part"/*.dsc "$part"/*.tar.xz "$release/"
 done
 rm -f "$release"/*-dbgsym_*

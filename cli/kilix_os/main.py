@@ -1,0 +1,55 @@
+"""Command line of kilix-os."""
+import argparse
+import os
+import sys
+
+from . import addons, config, power, sizer, system, ui
+
+PAGES = {"config": ("kilix-os settings", config.rows, "login, users, network, packages, add-ons and models"),
+         "power-management": ("Power management", power.rows, "lid, power button, lock, sleep and Wi-Fi power"),
+         "size": ("Model sizer", sizer.rows, "what this machine can run")}
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="kilix-os", description="Settings and tools for the kilix-os session.")
+    sub = p.add_subparsers(dest="verb", metavar="COMMAND")
+    for name, (_title, _rows, text) in PAGES.items():
+        s = sub.add_parser(name, help=text, aliases=["power"] if name == "power-management" else [])
+        s.add_argument("--print", action="store_true", help="print the page as text and change nothing")
+        s.set_defaults(page=name)
+    sub.add_parser("lock", help="lock the screen now")
+    sub.add_parser("addon", help="install one add-on").add_argument("id")
+    sub.add_parser("ask", help="make a plain request, with Kilix Ask").add_argument("words", nargs="*")
+    sub.add_parser("check", help="report what is missing")
+    sub.add_parser("version", help="print the version")
+    a = p.parse_args(argv)
+
+    if a.verb is None:
+        p.print_help()
+        return 0
+    if a.verb == "version":
+        print("kilix-os", system.read("/usr/share/kilix-os/VERSION") or "development")
+        return 0
+    if a.verb == "check":
+        os.execv(f"{system.LIB}/kilix-os-setup", ["kilix-os-setup", "check"])
+    if a.verb == "lock":
+        problem = power.lock()
+        if problem:
+            print(f"kilix-os: {problem}", file=sys.stderr)
+        return 1 if problem else 0
+    if a.verb == "addon":
+        return addons.install_command(a.id)
+    if a.verb == "ask":
+        return addons.ask(a.words)
+    title, rows, _ = PAGES[a.page]
+    if a.print or (a.page == "size" and not sys.stdout.isatty()):
+        print(ui.text_page(title, rows()))
+        return 0
+    if os.getuid() == 0:
+        print("kilix-os: run this as yourself; it asks for your password when it needs it.", file=sys.stderr)
+        return 1
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("kilix-os: this needs a terminal. Use --print for plain text.", file=sys.stderr)
+        return 1
+    ui.start(title, rows)
+    return 0

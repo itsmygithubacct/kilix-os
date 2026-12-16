@@ -1,0 +1,58 @@
+#!/bin/bash
+# Lock the screen and sleep when the session is idle. Runs inside the session,
+# as its user. With an argument it carries out one action.
+set -u
+lib=${KILIX_OS_LIB:-/usr/lib/kilix-os}
+conf="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os/power.conf"
+
+LOCK_AFTER=0 LOCK_ON_SLEEP=0 SLEEP_BATTERY=0 SLEEP_AC=0
+# Only known names with plain numbers are read; the file is never executed.
+if [ -r "$conf" ]; then
+    while IFS='=' read -r name value; do
+        case "$value" in ''|*[!0-9]*) continue ;; esac
+        case "$name" in
+            LOCK_AFTER) LOCK_AFTER=$value ;;
+            LOCK_ON_SLEEP) LOCK_ON_SLEEP=$value ;;
+            SLEEP_BATTERY) SLEEP_BATTERY=$value ;;
+            SLEEP_AC) SLEEP_AC=$value ;;
+        esac
+    done < "$conf"
+fi
+
+on_ac() {
+    for supply in /sys/class/power_supply/*; do
+        [ "$(cat "$supply/type" 2>/dev/null)" = Mains ] || continue
+        [ "$(cat "$supply/online" 2>/dev/null)" = 1 ]; return
+    done
+    return 0    # no mains supply listed: a desktop machine
+}
+
+case "${1:-watch}" in
+    lock)
+        # A second lock on top of the first would ask for the password twice.
+        pgrep -x physlock > /dev/null || exec physlock -d -s -m -p "Locked. Password for $(id -un)" ;;
+    sleep)
+        if on_ac; then now=ac; else now=battery; fi
+        [ "$now" != "${2:-}" ] || exec systemctl suspend ;;
+    guard)
+        # Keep a watcher running for as long as the session's process lives.
+        # cage takes the session as over when the last copy of a pipe it handed
+        # down is closed, so this must not hold on to inherited files.
+        for fd in /proc/self/fd/*; do
+            fd=${fd##*/}
+            [ "$fd" -le 2 ] || eval "exec $fd>&-"
+        done
+        alive() { state=$(cut -d' ' -f3 "/proc/$1/stat" 2> /dev/null) && [ "$state" != Z ]; }
+        while alive "$2"; do
+            "$0" watch
+            sleep 1
+        done ;;
+    watch)
+        set -- -w lock "$lib/kilix-os-idle lock"
+        [ "$LOCK_AFTER" = 0 ] || set -- "$@" timeout $((LOCK_AFTER * 60)) "$lib/kilix-os-idle lock"
+        [ "$SLEEP_BATTERY" = 0 ] || set -- "$@" timeout $((SLEEP_BATTERY * 60)) "$lib/kilix-os-idle sleep battery"
+        [ "$SLEEP_AC" = 0 ] || set -- "$@" timeout $((SLEEP_AC * 60)) "$lib/kilix-os-idle sleep ac"
+        [ "$LOCK_ON_SLEEP" = 0 ] || set -- "$@" before-sleep "$lib/kilix-os-idle lock"
+        exec swayidle "$@" ;;
+    *) echo "usage: kilix-os-idle [watch | guard PID | lock | sleep battery|ac]" >&2; exit 2 ;;
+esac

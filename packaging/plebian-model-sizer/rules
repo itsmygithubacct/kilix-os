@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+# The launcher finds both libraries from its own place in this tree.
+D := debian/plebian-model-sizer/usr/share/plebian-model-sizer
+%:
+	dh $@
+override_dh_auto_build override_dh_auto_test:
+override_dh_auto_install:
+	install -d $(D)/plebian-model-sizer $(D)/plebian-hardware
+	install -m 0755 plebian-model-sizer/plebian-model-sizer $(D)/plebian-model-sizer/
+	cp -r plebian-model-sizer/src $(D)/plebian-model-sizer/
+	cp -r plebian-hardware/src $(D)/plebian-hardware/

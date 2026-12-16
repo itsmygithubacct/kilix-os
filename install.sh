@@ -41,7 +41,8 @@ check() {
         if [ -x "$path" ]; then echo "ok       $path"
         else echo "missing  $path"; bad=1; fi
     done
-    for need in tmux:tmux tb:tmux-cli nmtui:network-manager; do
+    for need in python3:python3 tmux:tmux tb:tmux-cli nmtui:network-manager \
+        physlock:physlock swayidle:swayidle plebian-model-sizer:plebian-model-sizer; do
         if command -v "${need%%:*}" >/dev/null 2>&1; then echo "ok       ${need%%:*}"
         else echo "missing  ${need%%:*}, from the package ${need#*:}"; bad=1; fi
     done
@@ -62,6 +63,8 @@ check() {
     optional kilix-volume kilix-volume "volume widget"
     optional pactl pulseaudio-utils "sound"
     optional kilix-voiced kilix-dictation "dictation"
+    if [ -d /usr/share/kilix-content ]; then echo "ok       add-ons"
+    else echo "warning  add-ons need the package kilix-content"; fi
     if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"
     else echo "missing  /dev/dri/card*"; bad=1; fi
     return "$bad"
@@ -71,7 +74,14 @@ install_files() {
     need_root
     install -d "$dest/usr/lib/kilix-os" "$dest/etc/kilix-os" \
         "$dest/etc/pam.d" "$dest/usr/lib/systemd/system" "$dest$theme" \
-        "$dest/usr/share/kilix-os"
+        "$dest/usr/share/kilix-os" "$dest/usr/bin" "$dest/usr/lib/kilix-os/kilix_os"
+    install -m 0755 "$here/cli/kilix-os" "$here/cli/kilix-os-admin" \
+        "$here/session/kilix-os-idle" "$here/session/kilix-remote" "$dest/usr/lib/kilix-os/"
+    install -m 0644 "$here"/cli/kilix_os/*.py "$dest/usr/lib/kilix-os/kilix_os/"
+    # The kilix-os command uses this copy for autologin and the boot picture.
+    install -m 0755 "$here/install.sh" "$dest/usr/lib/kilix-os/kilix-os-setup"
+    ln -sf ../lib/kilix-os/kilix-os "$dest/usr/bin/kilix-os"
+    install -m 0644 "$here/VERSION" "$dest/usr/share/kilix-os/"
     install -m 0644 "$here/assets/widgets.ksym" "$dest/usr/share/kilix-os/"
     install -m 0755 "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
     install -m 0644 "$here/systemd/kilix-os@.service" "$dest/usr/lib/systemd/system/"
@@ -159,10 +169,14 @@ uninstall_files() {
     need_root
     disable_all
     if [ -z "$dest" ] && [ -e "$grub_part" ]; then set_splash off; fi
-    rm -f "$dest/usr/lib/kilix-os/kilix-os-session" \
+    rm -f "$dest/usr/bin/kilix-os" \
         "$dest/usr/lib/systemd/system/kilix-os@.service" "$dest/etc/pam.d/kilix-os"
-    rm -rf "$dest$theme" "$dest/usr/share/kilix-os"
-    rmdir "$dest/usr/lib/kilix-os" 2>/dev/null || :
+    for file in /etc/systemd/logind.conf.d/50-kilix-os.conf \
+        /etc/udev/rules.d/80-kilix-os-wifi.rules /etc/NetworkManager/conf.d/80-kilix-os-wifi.conf; do
+        rm -f "$dest$file"
+    done
+    rm -f "$dest"/etc/sudoers.d/kilix-os-nopasswd-*
+    rm -rf "$dest$theme" "$dest/usr/share/kilix-os" "$dest/usr/lib/kilix-os"
     [ -n "$dest" ] || systemctl daemon-reload
     echo "removed; settings are still in $dest/etc/kilix-os"
 }

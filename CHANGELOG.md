@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- New `kilix-os` command. `kilix-os config` manages automatic login, sudo, users,
+  passwords, Wi-Fi, region, packages, add-ons and models. `kilix-os
+  power-management` sets the lid, power button, lock, sleep, brightness and Wi-Fi
+  power saving.
+- A screen lock: on request, when idle, or before sleep. `physlock` and
+  `swayidle` are now required.
+- `kilix-os size` and the new `plebian-model-sizer` package show what the machine
+  can run.
+- Add-ons from the Kilix catalog, with the new `kilix-content` package.
+
 ## 0.2.1
 
 - tmux, `tb` and `nmtui` are required. `install.sh check` reports them when they

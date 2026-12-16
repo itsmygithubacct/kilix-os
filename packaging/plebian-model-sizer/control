@@ -1,0 +1,15 @@
+Source: plebian-model-sizer
+Section: utils
+Priority: optional
+Maintainer: itsmygithubacct <itsmygithubacct@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/itsmygithubacct/kilix-system-monitor
+Rules-Requires-Root: no
+
+Package: plebian-model-sizer
+Architecture: all
+Depends: python3, ${misc:Depends}
+Description: estimate which local models a machine can run
+ Reads memory, storage and NVIDIA GPU capacity and estimates which language
+ and speech models fit. It downloads nothing and keeps no record.
