@@ -1,0 +1,11 @@
+# build output and downloaded packages
+/out/
+*.deb
+*.iso
+
+# machine-specific notes never belong here
+/local/
+
+*~
+.DS_Store
+__pycache__/

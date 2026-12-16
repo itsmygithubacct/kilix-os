@@ -1,0 +1,239 @@
+# The normal screen is two still sprites over a solid background.
+Window.SetBackgroundTopColor(8 / 255, 9 / 255, 14 / 255);
+Window.SetBackgroundBottomColor(8 / 255, 9 / 255, 14 / 255);
+Plymouth.SetRefreshRate(20);
+
+field = Image("field.png");
+lock = Image("lock.png");
+dot = Image("dot.png");
+
+cat_sprite = Sprite();
+name_sprite = Sprite();
+field_sprite = Sprite();
+lock_sprite = Sprite(lock);
+prompt_sprite = Sprite();
+answer_sprite = Sprite();
+message_sprite = Sprite();
+
+mode = "normal";
+message = "";
+prompt = "";
+answer = "";
+count = 0;
+visible_dots = 0;
+
+fun scaled(image, factor) {
+    if (factor >= 1) return image;
+    return image.Scale(Math.Max(1, Math.Int(image.GetWidth() * factor + 0.5)),
+                       Math.Max(1, Math.Int(image.GetHeight() * factor + 0.5)));
+}
+
+fun position(sprite, x, y, z) {
+    sprite.SetPosition(origin_x + x, origin_y + y, z);
+}
+
+fun centered(sprite, image, y, z) {
+    sprite.SetImage(image);
+    position(sprite, Math.Int((screen_w - image.GetWidth()) / 2), y, z);
+    sprite.SetOpacity(1);
+}
+
+# Plymouth's string offsets are bytes. Break only at ASCII separators so
+# accented characters in translated prompts stay together.
+fun wrap(text, columns) {
+    local.src = String(text);
+    local.length = src.Length();
+    local.start = 0;
+    local.split = 0;
+    local.result = "";
+    for (local.i = 0; i < length; i++) {
+        local.c = src.CharAt(i);
+        if (c == " " || c == "-" || c == "/") split = i + 1;
+        if (c == "\n") {
+            result += src.SubString(start, i + 1);
+            start = i + 1;
+        } else if (i - start >= columns && split > start && split < length) {
+            local.end = split;
+            if (src.CharAt(end - 1) == " ") end--;
+            result += src.SubString(start, end) + "\n";
+            start = split;
+        }
+    }
+    return result + src.SubString(start, length);
+}
+
+fun label(text, max_h) {
+    if (!text) return NULL;
+    local.max_w = Math.Max(1, screen_w - 24);
+    local.line = Image.Text(text, 1, 0.96, 0.89, 1, label_font, "center");
+    if (!line || !line.GetWidth()) return NULL;
+    if (line.GetWidth() > max_w * 1.15) {
+        local.columns = Math.Int(String(text).Length() * max_w / line.GetWidth());
+        local.lines = wrap(text, Math.Max(8, columns));
+        line = Image.Text(lines, 1, 0.96, 0.89, 1, label_font, "center");
+    }
+    return scaled(line, Math.Min(max_w / line.GetWidth(), max_h / line.GetHeight()));
+}
+
+# The password callback supplies only a count. Reuse a bounded row of dots.
+fun update_entry() {
+    local.n = 0;
+    if (mode == "password") n = Math.Min(count, capacity);
+    for (local.i = 0; i < n; i++) {
+        if (!dots[i]) global.dots[i] = Sprite(dot);
+        position(dots[i], field_x + 51 + i * 12, field_y + 20, 5);
+        dots[i].SetOpacity(1);
+    }
+    # Keep giving feedback when a passphrase is longer than the row.
+    if (n > 0 && (count - n) % 2) dots[n - 1].SetOpacity(0.45);
+    for (local.i = n; i < visible_dots; i++) dots[i].SetOpacity(0);
+    global.visible_dots = n;
+
+    answer_sprite.SetOpacity(0);
+    if (mode == "question" && answer) {
+        local.line = Image.Text(answer, 1, 0.96, 0.89, 1, label_font);
+        if (line) {
+            local.limit = Math.Max(1, field_w - 28);
+            if (line.GetWidth() > limit)
+                line = line.Crop(line.GetWidth() - limit, 0, limit, line.GetHeight());
+            centered(answer_sprite, line, field_y + Math.Int((48 - line.GetHeight()) / 2), 5);
+        }
+    }
+}
+
+fun layout_dialog() {
+    cat_sprite.SetOpacity(1);
+    name_sprite.SetOpacity(1);
+    prompt_sprite.SetOpacity(0);
+    field_sprite.SetOpacity(0);
+    lock_sprite.SetOpacity(0);
+    message_sprite.SetOpacity(0);
+
+    local.bottom = screen_h - Math.Int(screen_h / 16);
+    local.notice_limit = screen_h / 2;
+    if (mode != "normal") notice_limit = Math.Max(16, (screen_h - 100) / 2);
+    local.notice = label(message, notice_limit);
+    if (notice) {
+        bottom -= notice.GetHeight();
+        centered(message_sprite, notice, bottom, 3);
+        bottom -= 14;
+    }
+
+    # A multi-line notice by itself can reach the lettering on small screens.
+    local.shift = Math.Max(0, art_bottom - bottom);
+    if (mode != "normal") {
+        local.title = label(prompt, Math.Max(16, screen_h / 3));
+        local.height = 48;
+        if (title) height += title.GetHeight() + 12;
+        local.top = Math.Min(art_bottom + Math.Int(screen_h / 22), bottom - height);
+
+        # Slide the art up as needed. The prompt takes priority if even
+        # the combined stack is taller than the display.
+        shift = Math.Max(0, art_bottom + 16 - top);
+        if (shift > art_top - 8)
+            top = Math.Max(0, Math.Int((bottom - height) / 2));
+        if (title) centered(prompt_sprite, title, top, 3);
+        global.field_y = top + height - 48;
+        position(field_sprite, field_x, field_y, 3);
+        field_sprite.SetOpacity(1);
+        if (mode == "password") {
+            position(lock_sprite, field_x + 15, field_y + 12, 4);
+            lock_sprite.SetOpacity(1);
+        }
+    }
+    if (shift > 0 && shift > art_top - 8) {
+        cat_sprite.SetOpacity(0);
+        name_sprite.SetOpacity(0);
+        if (mode == "normal" && notice)
+            message_sprite.SetY(origin_y + Math.Int((screen_h - notice.GetHeight()) / 2));
+    } else {
+        cat_sprite.SetY(origin_y + art_top - shift);
+        name_sprite.SetY(origin_y + name_top - shift);
+    }
+    update_entry();
+}
+
+# Always scale from the originals, including after a display change.
+fun layout() {
+    if (!Window.GetWidth() || !Window.GetHeight()) return;
+    # Each output has a centered view onto the same canvas. Use only the
+    # common rectangle, so a smaller mirrored panel still shows the field.
+    global.origin_x = Window.GetX();
+    global.origin_y = Window.GetY();
+    global.screen_w = Window.GetWidth() - 2 * origin_x;
+    global.screen_h = Window.GetHeight() - 2 * origin_y;
+    global.label_font = "Sans 14";
+    if (screen_w < 480) global.label_font = "Sans 11";
+
+    # Use about 40% of the height. On small panels allow up to 60%,
+    # keeping at least an eighth of the width free on either side.
+    local.room = Math.Min(screen_h * 0.60, screen_w * 0.70);
+    local.target = Math.Min(room, Math.Max(200, screen_h * 308 / 768));
+
+    # Load just one pair. Both target panels use native raster sizes.
+    if (target <= 308) {
+        local.cat = Image("kitten.png");
+        local.name = Image("wordmark.png");
+    } else {
+        local.cat = Image("kitten-large.png");
+        local.name = Image("wordmark-large.png");
+    }
+    local.factor = target / cat.GetHeight();
+    cat = scaled(cat, factor);
+    name = scaled(name, factor);
+
+    # The top 5% of the kitten image is light spill. The bottom includes
+    # the gap down to the lettering.
+    global.art_top = Math.Int((screen_h - cat.GetHeight() * 1.05 - name.GetHeight()) / 2);
+    global.name_top = art_top + cat.GetHeight();
+    global.art_bottom = name_top + name.GetHeight();
+    centered(cat_sprite, cat, art_top, 1);
+    centered(name_sprite, name, name_top, 2);
+
+    global.field_w = Math.Min(field.GetWidth(), Math.Max(1, screen_w - 32));
+    global.field_x = Math.Int((screen_w - field_w) / 2);
+    global.capacity = Math.Max(0, Math.Int((field_w - 60) / 12));
+    if (field_w < field.GetWidth()) field_sprite.SetImage(field.Scale(field_w, 48));
+    else field_sprite.SetImage(field);
+    layout_dialog();
+}
+
+fun entry(kind, text, bullets, contents) {
+    local.changed = mode != kind || prompt != text;
+    global.mode = kind;
+    global.prompt = text;
+    global.answer = contents;
+    global.count = bullets;
+    if (changed) layout_dialog();
+    else update_entry();
+}
+
+fun password(text, bullets) {
+    if (!text) text = "Disk password";
+    entry("password", text, bullets, "");
+}
+
+fun question(text, contents) {
+    entry("question", text, 0, contents);
+}
+
+fun normal() {
+    entry("normal", "", 0, "");
+}
+
+fun show_message(text) {
+    global.message = text;
+    layout_dialog();
+}
+
+fun hide_message(text) {
+    if (!text || text == message) show_message("");
+}
+
+layout();
+Plymouth.SetDisplayHotplugFunction(layout);
+Plymouth.SetDisplayPasswordFunction(password);
+Plymouth.SetDisplayQuestionFunction(question);
+Plymouth.SetDisplayNormalFunction(normal);
+Plymouth.SetDisplayMessageFunction(show_message);
+Plymouth.SetHideMessageFunction(hide_message);

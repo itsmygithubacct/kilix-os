@@ -1,0 +1,54 @@
+#!/bin/sh
+# Start the Kilix engine as the only program on the screen.
+# Runs inside cage, as the logged-in user. It starts no desktop, no telemetry
+# sampler and no session logging.
+set -eu
+
+conf_dir=${KILIX_OS_CONF_DIR:-/etc/kilix-os}
+engine=${KILIX_OS_ENGINE:-/usr/lib/kilix/engine/bin/kitty}
+broker=${KILIX_OS_BROKER:-/usr/lib/kilix/native/kitty-pty-broker}
+
+KILIX_OS_PERSIST=1
+KILIX_OS_JOURNAL_BYTES=4194304
+# shellcheck source=/dev/null
+[ ! -r "$conf_dir/session.conf" ] || . "$conf_dir/session.conf"
+
+if [ ! -x "$engine" ]; then
+    echo "kilix-os: engine not found at $engine (install kilix-engine)" >&2
+    exit 127
+fi
+
+# The engine reads its status-bar and title-bar switches from this file.
+export GPU_TERMINAL_SETTINGS_FILE="$conf_dir/chrome.conf"
+
+# Persistent panes: each shell belongs to a small broker process, so it
+# outlives an engine crash. The replay journal lives in XDG_RUNTIME_DIR, which
+# is RAM, so its size is a per-pane memory cost.
+if [ "$KILIX_OS_PERSIST" = 1 ] && [ -x "$broker" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    KITTY_PTY_BROKER_RUNTIME="$XDG_RUNTIME_DIR/kilix-pty-broker"
+    [ -d "$KITTY_PTY_BROKER_RUNTIME" ] || mkdir -m 0700 "$KITTY_PTY_BROKER_RUNTIME"
+    KITTY_PTY_BROKER_EXECUTABLE=$broker
+    KITTY_PTY_BROKER_JOURNAL_LIMIT=$KILIX_OS_JOURNAL_BYTES
+    KITTY_PTY_BROKER_AUTO_RECOVER=1
+    export KITTY_PTY_BROKER_RUNTIME KITTY_PTY_BROKER_EXECUTABLE \
+        KITTY_PTY_BROKER_JOURNAL_LIMIT KITTY_PTY_BROKER_AUTO_RECOVER
+
+    # This token marks the first shell of the login. After a crash the engine
+    # finds that shell by its token and puts it back on the first page.
+    token_file="$XDG_RUNTIME_DIR/kilix-os.token"
+    if [ -s "$token_file" ]; then
+        export KITTY_PTY_BROKER_RECOVER_STARTUP=1
+    else
+        (umask 077; tr -cd '0-9a-f' < /proc/sys/kernel/random/uuid > "$token_file")
+    fi
+    KITTY_PTY_BROKER_STARTUP_TOKEN=$(cat "$token_file")
+    export KITTY_PTY_BROKER_STARTUP_TOKEN
+fi
+
+cd "$HOME"
+user_conf="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os/kilix.conf"
+if [ -r "$user_conf" ]; then
+    # Read last, so the user's settings win.
+    set -- --config "$user_conf" "$@"
+fi
+exec "$engine" --class kilix --config "$conf_dir/kilix.conf" "$@"

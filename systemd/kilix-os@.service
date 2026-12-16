@@ -1,0 +1,39 @@
+# Log the instance user in on tty1 and show Kilix full-screen.
+# Enable with: install.sh enable USER
+[Unit]
+Description=Kilix session for %i
+Documentation=https://github.com/itsmygithubacct/kilix-os
+After=systemd-user-sessions.service systemd-logind.service dbus.socket getty@tty1.service
+Wants=dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/tty0
+# Five exits within two minutes means it is broken: stop, and give tty1 back
+# to an ordinary login prompt.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+OnFailure=getty@tty1.service
+
+[Service]
+Type=simple
+User=%i
+PAMName=kilix-os
+# -s keeps Ctrl+Alt+F2 and the other text consoles reachable.
+ExecStart=/usr/bin/cage -s -- /usr/lib/kilix-os/kilix-os-session
+Restart=always
+RestartSec=1
+# Retry without entering the failed state, so OnFailure runs only at the end.
+RestartMode=direct
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+# PAM moves the session out of this unit, so its log is found by this name.
+SyslogIdentifier=kilix-os
+UtmpIdentifier=tty1
+UtmpMode=user
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,79 @@
+#!/bin/sh
+# Offline tests. They need no root, display or engine.
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"; }; }
+
+for f in install.sh session/kilix-os-session tests/run.sh; do sh -n "$f"; done
+if command -v shellcheck >/dev/null 2>&1; then
+    shellcheck install.sh session/kilix-os-session tests/run.sh
+fi
+
+# A stand-in engine that prints its arguments and the environment it was given.
+cat > "$tmp/engine" <<'SH'
+#!/bin/sh
+for a in "$@"; do echo "arg=$a"; done
+env | grep -E '^(KITTY_PTY_BROKER|GPU_TERMINAL_SETTINGS)' || :
+SH
+printf '#!/bin/sh\n' > "$tmp/broker"
+chmod +x "$tmp/engine" "$tmp/broker"
+mkdir -p "$tmp/home" "$tmp/run"
+session() {
+    env -i PATH="$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" \
+        KILIX_OS_CONF_DIR="$1" KILIX_OS_ENGINE="$tmp/engine" \
+        KILIX_OS_BROKER="$tmp/broker" session/kilix-os-session > "$tmp/out"
+}
+
+session "$PWD/config"
+has "arg=$PWD/config/kilix.conf"
+has "GPU_TERMINAL_SETTINGS_FILE=$PWD/config/chrome.conf"
+has "KITTY_PTY_BROKER_JOURNAL_LIMIT=4194304"
+[ "$(stat -c %a "$tmp/run/kilix-pty-broker")" = 700 ] || fail "broker directory mode"
+token=$(sed -n 's/^KITTY_PTY_BROKER_STARTUP_TOKEN=//p' "$tmp/out")
+echo "$token" | grep -qxE '[0-9a-f]{32}' || fail "bad startup token: $token"
+! grep -q RECOVER_STARTUP "$tmp/out" || fail "nothing to recover on first start"
+! grep -q TRANSCRIPT "$tmp/out" || fail "session logging must stay off"
+
+# A restart in the same login looks for the first shell again.
+session "$PWD/config"
+has "KITTY_PTY_BROKER_STARTUP_TOKEN=$token"
+has "KITTY_PTY_BROKER_RECOVER_STARTUP=1"
+
+# The user's file comes after the system one, so it wins.
+mkdir -p "$tmp/home/.local/gpu_terminal/kilix-os"
+user="$tmp/home/.local/gpu_terminal/kilix-os/kilix.conf"
+: > "$user"
+session "$PWD/config"
+[ "$(grep -n -e "$PWD/config/kilix.conf" -e "$user" "$tmp/out" | tail -1)" \
+    = "$(grep -nF "arg=$user" "$tmp/out")" ] || fail "user config is not last"
+
+# Persistence can be switched off.
+cp -r config "$tmp/conf"
+echo 'KILIX_OS_PERSIST=0' >> "$tmp/conf/session.conf"
+session "$tmp/conf"
+! grep -q KITTY_PTY_BROKER "$tmp/out" || fail "persistence not switched off"
+
+# A missing engine is a clear error, not a blank screen.
+rc=0
+KILIX_OS_ENGINE="$tmp/none" session/kilix-os-session 2> "$tmp/err" || rc=$?
+[ "$rc" = 127 ] || fail "missing engine exit status $rc"
+grep -q 'engine not found' "$tmp/err" || fail "missing engine message"
+
+# Staged install, edited settings kept, uninstall.
+DESTDIR="$tmp/root" ./install.sh install > /dev/null
+[ -s "$tmp/root/usr/share/plymouth/themes/kilix-os/kilix-os.script" ] || fail "theme not installed"
+echo '# mine' >> "$tmp/root/etc/kilix-os/kilix.conf"
+DESTDIR="$tmp/root" ./install.sh install > /dev/null
+grep -q '# mine' "$tmp/root/etc/kilix-os/kilix.conf" || fail "edited settings overwritten"
+[ -e "$tmp/root/etc/kilix-os/kilix.conf.new" ] || fail "new settings not offered"
+DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
+[ ! -e "$tmp/root/usr/lib/systemd/system/kilix-os@.service" ] || fail "unit left behind"
+[ ! -e "$tmp/root/usr/share/plymouth/themes/kilix-os" ] || fail "theme left behind"
+[ -e "$tmp/root/etc/kilix-os/kilix.conf" ] || fail "uninstall removed settings"
+
+rc=0; ./install.sh bogus > /dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "unknown command exit status $rc"
+echo "all tests passed"

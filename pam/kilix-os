@@ -1,0 +1,6 @@
+# PAM service for the kilix-os autologin unit. There is no password prompt:
+# enabling the unit is the decision to log this user in at boot.
+auth     required  pam_permit.so
+@include common-account
+session  required  pam_loginuid.so
+@include common-session

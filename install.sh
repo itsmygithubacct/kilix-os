@@ -1,0 +1,160 @@
+#!/bin/sh
+# Install, enable and remove the kilix-os session.
+#
+#   ./install.sh check              report what is missing; changes nothing
+#   ./install.sh install            copy the session files; does not autologin
+#   ./install.sh enable USER        log USER in to Kilix on tty1 from next boot
+#   ./install.sh disable            go back to a text login on tty1
+#   ./install.sh splash on|off      use the kilix-os boot picture, or stop using it
+#   ./install.sh uninstall          undo all of the above, then remove the files
+#
+# DESTDIR stages the files of `install` and `uninstall` somewhere else.
+set -eu
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+dest=${DESTDIR:-}
+unit=kilix-os@
+theme=/usr/share/plymouth/themes/kilix-os
+grub_part=/etc/default/grub.d/kilix-os.cfg
+
+die() { echo "kilix-os: $*" >&2; exit 1; }
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; }
+need_root() {
+    [ -n "$dest" ] || [ "$(id -u)" = 0 ] || die "run this as root"
+}
+enabled_units() {
+    for link in /etc/systemd/system/multi-user.target.wants/"$unit"*.service; do
+        [ -L "$link" ] && basename "$link"
+    done
+    return 0
+}
+
+check() {
+    bad=0
+    # shellcheck source=/dev/null
+    release=$(. /etc/os-release && echo "${ID:-?} ${VERSION_ID:-?}")
+    case "$release" in
+        'debian 13') echo "ok       Debian 13" ;;
+        *) echo "warning  built for Debian 13, this is $release" ;;
+    esac
+    for path in /usr/bin/cage /usr/lib/kilix/engine/bin/kitty; do
+        if [ -x "$path" ]; then echo "ok       $path"
+        else echo "missing  $path"; bad=1; fi
+    done
+    # The engine opens these at run time, so its package does not pull them in.
+    for lib in libwayland-cursor.so.0 libwayland-egl.so.1; do
+        if /sbin/ldconfig -p | grep -q "$lib"; then echo "ok       $lib"
+        else echo "missing  $lib"; bad=1; fi
+    done
+    if [ -x /usr/lib/kilix/native/kitty-pty-broker ]; then
+        echo "ok       pane broker"
+    else
+        echo "warning  no pane broker (kilix-native): shells will not survive a crash"
+    fi
+    if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"
+    else echo "missing  /dev/dri/card*"; bad=1; fi
+    return "$bad"
+}
+
+install_files() {
+    need_root
+    install -d "$dest/usr/lib/kilix-os" "$dest/etc/kilix-os" \
+        "$dest/etc/pam.d" "$dest/usr/lib/systemd/system" "$dest$theme"
+    install -m 0755 "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
+    install -m 0644 "$here/systemd/kilix-os@.service" "$dest/usr/lib/systemd/system/"
+    install -m 0644 "$here/pam/kilix-os" "$dest/etc/pam.d/kilix-os"
+    install -m 0644 "$here"/plymouth/kilix-os/* "$dest$theme/"
+    for name in session.conf kilix.conf chrome.conf; do
+        target="$dest/etc/kilix-os/$name"
+        if [ -e "$target" ] && ! cmp -s "$here/config/$name" "$target"; then
+            install -m 0644 "$here/config/$name" "$target.new"
+            echo "kept your $target; the new version is $target.new"
+        else
+            install -m 0644 "$here/config/$name" "$target"
+        fi
+    done
+    [ -n "$dest" ] || systemctl daemon-reload
+    echo "installed; autologin is unchanged"
+}
+
+enable_user() {
+    need_root
+    [ -z "$dest" ] || die "enable does not support DESTDIR"
+    user=${1:-}
+    [ -n "$user" ] || die "enable needs a user name"
+    uid=$(id -u -- "$user" 2>/dev/null) || die "no such user: $user"
+    [ "$uid" != 0 ] || die "refusing to log root in automatically"
+    [ -e /usr/lib/systemd/system/kilix-os@.service ] || die "run install first"
+    check || die "fix the missing items first"
+    # Autologin plus passwordless sudo gives root to whoever opens the lid.
+    if command -v sudo >/dev/null 2>&1 \
+        && LC_ALL=C sudo -n -l -U "$user" 2>/dev/null | grep -q NOPASSWD \
+        && [ "${KILIX_OS_ALLOW_NOPASSWD:-0}" != 1 ]; then
+        die "$user has passwordless sudo, so autologin would hand root to anyone at the keyboard. Remove that rule, or set KILIX_OS_ALLOW_NOPASSWD=1 to accept it."
+    fi
+    for old in $(enabled_units); do systemctl disable "$old"; done
+    # Both want tty1. The unit's OnFailure can still start the disabled getty.
+    systemctl disable getty@tty1.service
+    systemctl enable "$unit$user.service"
+    echo "enabled for $user from the next boot"
+    echo "to switch now: systemctl start $unit$user.service"
+}
+
+disable_all() {
+    need_root
+    [ -z "$dest" ] || return 0
+    for old in $(enabled_units); do systemctl disable "$old"; done
+    systemctl enable getty@tty1.service
+    echo "tty1 is a text login from the next boot"
+}
+
+set_splash() {
+    need_root
+    [ -z "$dest" ] || die "splash does not support DESTDIR"
+    case "${1:-}" in
+        on)
+            command -v plymouth-set-default-theme >/dev/null 2>&1 \
+                || die "install plymouth and plymouth-label first"
+            [ -e "$theme/kilix-os.plymouth" ] || die "run install first"
+            plymouth-set-default-theme kilix-os
+            if [ -d /etc/default ] && command -v update-grub >/dev/null 2>&1; then
+                install -d /etc/default/grub.d
+                # shellcheck disable=SC2016
+                echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT splash"' > "$grub_part"
+                update-grub
+            else
+                echo "add 'splash' to the kernel command line yourself"
+            fi
+            update-initramfs -u ;;
+        off)
+            rm -f "$grub_part"
+            ! command -v plymouth-set-default-theme >/dev/null 2>&1 \
+                || plymouth-set-default-theme --reset
+            ! command -v update-grub >/dev/null 2>&1 || update-grub
+            update-initramfs -u ;;
+        *) die "splash needs on or off" ;;
+    esac
+}
+
+uninstall_files() {
+    need_root
+    disable_all
+    if [ -z "$dest" ] && [ -e "$grub_part" ]; then set_splash off; fi
+    rm -f "$dest/usr/lib/kilix-os/kilix-os-session" \
+        "$dest/usr/lib/systemd/system/kilix-os@.service" "$dest/etc/pam.d/kilix-os"
+    rm -rf "$dest$theme"
+    rmdir "$dest/usr/lib/kilix-os" 2>/dev/null || :
+    [ -n "$dest" ] || systemctl daemon-reload
+    echo "removed; settings are still in $dest/etc/kilix-os"
+}
+
+case "${1:-}" in
+    check) check ;;
+    install) install_files ;;
+    enable) shift; enable_user "$@" ;;
+    disable) disable_all ;;
+    splash) shift; set_splash "$@" ;;
+    uninstall) uninstall_files ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

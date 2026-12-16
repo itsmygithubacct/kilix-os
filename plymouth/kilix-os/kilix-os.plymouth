@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=kilix-os
+Description=Kilix fire kitten on a near-black background
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/kilix-os
+ScriptFile=/usr/share/plymouth/themes/kilix-os/kilix-os.script
