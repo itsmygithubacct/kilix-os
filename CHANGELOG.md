@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Volume, microphone and Wi-Fi widgets beside the battery and the clock.
+- Offline dictation with the Whistle model, in the new `kilix-dictation` package.
+- Widget symbols drawn ahead of time by Neuronte, in one 45 KB file.
+- Pages fill the top bar up to the widgets.
+- A normal mouse pointer in place of a grey block.
+- Upgrades replace settings files you have not edited.
+- Downloadable packages with their sources, and the script that builds them.
+
 ## 0.1.0
 
 First version.

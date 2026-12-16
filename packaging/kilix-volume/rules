@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+R := debian/kilix-volume
+%:
+	dh $@
+override_dh_auto_build override_dh_auto_test:
+override_dh_auto_install:
+	install -d $(R)/usr/lib/kilix-volume/tools $(R)/usr/bin
+	cp -r src $(R)/usr/lib/kilix-volume/
+	cp -r tools/volume $(R)/usr/lib/kilix-volume/tools/
+	rm -rf $(R)/usr/lib/kilix-volume/tools/volume/tests
+	printf '#!/bin/sh\nexec python3 /usr/lib/kilix-volume/tools/volume/main.py "$$@"\n' > $(R)/usr/bin/kilix-volume
+	chmod 755 $(R)/usr/bin/kilix-volume

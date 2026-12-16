@@ -8,15 +8,16 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"; }; }
 
 for f in install.sh session/kilix-os-session tests/run.sh; do sh -n "$f"; done
+for f in packaging/build.sh packaging/build-inside.sh; do bash -n "$f"; done
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck install.sh session/kilix-os-session tests/run.sh
+    shellcheck -x install.sh session/kilix-os-session tests/run.sh packaging/*.sh
 fi
 
 # A stand-in engine that prints its arguments and the environment it was given.
 cat > "$tmp/engine" <<'SH'
 #!/bin/sh
 for a in "$@"; do echo "arg=$a"; done
-env | grep -E '^(KITTY_PTY_BROKER|GPU_TERMINAL_SETTINGS)' || :
+env | grep -E '^(KITTY_PTY_BROKER|GPU_TERMINAL_SETTINGS|KILIX_VOICE)' || :
 SH
 printf '#!/bin/sh\n' > "$tmp/broker"
 chmod +x "$tmp/engine" "$tmp/broker"
@@ -24,7 +25,7 @@ mkdir -p "$tmp/home" "$tmp/run"
 session() {
     env -i PATH="$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" \
         KILIX_OS_CONF_DIR="$1" KILIX_OS_ENGINE="$tmp/engine" \
-        KILIX_OS_BROKER="$tmp/broker" session/kilix-os-session > "$tmp/out"
+        KILIX_OS_BROKER="$tmp/broker" KILIX_OS_DICTATION="$tmp/dictation" session/kilix-os-session > "$tmp/out"
 }
 
 session "$PWD/config"
@@ -56,6 +57,16 @@ echo 'KILIX_OS_PERSIST=0' >> "$tmp/conf/session.conf"
 session "$tmp/conf"
 ! grep -q KITTY_PTY_BROKER "$tmp/out" || fail "persistence not switched off"
 
+# Dictation is wired up only when its package is there.
+! grep -q WHISTLE "$tmp/out" || fail "dictation set without its package"
+mkdir -p "$tmp/dictation/whistle"
+echo model > "$tmp/dictation/whistle/whistle.cact"
+session "$PWD/config"
+has "KILIX_VOICE_WHISTLE_LIBRARY=$tmp/dictation/whistle/libneedle3.so"
+voice="$tmp/home/.local/gpu_terminal/kilix/data/voice"
+[ "$(cat "$voice/models/whistle/whistle.cact")" = model ] || fail "model not linked"
+[ "$(stat -c %a "$voice")" = 700 ] || fail "voice directory mode"
+
 # A missing engine is a clear error, not a blank screen.
 rc=0
 KILIX_OS_ENGINE="$tmp/none" session/kilix-os-session 2> "$tmp/err" || rc=$?
@@ -65,10 +76,15 @@ grep -q 'engine not found' "$tmp/err" || fail "missing engine message"
 # Staged install, edited settings kept, uninstall.
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
 [ -s "$tmp/root/usr/share/plymouth/themes/kilix-os/kilix-os.script" ] || fail "theme not installed"
+cmp -s assets/widgets.ksym "$tmp/root/usr/share/kilix-os/widgets.ksym" || fail "symbols not installed"
 echo '# mine' >> "$tmp/root/etc/kilix-os/kilix.conf"
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
 grep -q '# mine' "$tmp/root/etc/kilix-os/kilix.conf" || fail "edited settings overwritten"
 [ -e "$tmp/root/etc/kilix-os/kilix.conf.new" ] || fail "new settings not offered"
+# An unedited file from an older version is replaced.
+echo '# older version' | tee "$tmp/root/etc/kilix-os/chrome.conf" > "$tmp/root/usr/share/kilix-os/config/chrome.conf"
+DESTDIR="$tmp/root" ./install.sh install > /dev/null
+cmp -s config/chrome.conf "$tmp/root/etc/kilix-os/chrome.conf" || fail "unedited settings not upgraded"
 DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
 [ ! -e "$tmp/root/usr/lib/systemd/system/kilix-os@.service" ] || fail "unit left behind"
 [ ! -e "$tmp/root/usr/share/plymouth/themes/kilix-os" ] || fail "theme left behind"

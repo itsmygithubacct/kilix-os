@@ -1,0 +1,127 @@
+#!/bin/bash
+# Runs in the container as an unprivileged user. Use build.sh.
+set -euo pipefail
+umask 022
+# shellcheck source=packaging/pins.env
+. /packaging/pins.env
+export DEBFULLNAME=itsmygithubacct
+export DEBEMAIL=itsmygithubacct@users.noreply.github.com
+work=/srv/build/work release=/srv/build/release
+mkdir -p "$work/engine" "$work/native" "$release"
+
+fetch() { # REPO COMMIT DIR
+    git init -q "$3"
+    git -C "$3" fetch -q --depth 1 "$1" "$2"
+    git -C "$3" checkout -q FETCH_HEAD
+    [ "$(git -C "$3" rev-parse HEAD)" = "$2" ]
+}
+changelog() { # SOURCE VERSION TEXT FILE
+    { printf '%s (%s) trixie; urgency=medium\n\n%s\n\n -- %s <%s>  %s\n\n' \
+        "$1" "$2" "$3" "$DEBFULLNAME" "$DEBEMAIL" "$PACKAGE_DATE"
+      [ ! -f "$4" ] || cat "$4"; } > "$4.new"
+    mv "$4.new" "$4"
+}
+
+# --- kilix-engine ---------------------------------------------------------
+fetch "$ENGINE_REPO" "$ENGINE_COMMIT" "$work/engine/git"
+cd "$work/engine/git"
+# The engine opens these two at run time, so shlibs cannot see them.
+sed -i 's/^Depends: libegl1, /Depends: libegl1, libwayland-cursor0, libwayland-egl1, /' debian/control
+grep -q libwayland-cursor0 debian/control
+changelog kilix-engine "$ENGINE_VERSION" \
+    '  * Depend on libwayland-cursor0 and libwayland-egl1, which are loaded at run
+    time. Without them the engine cannot start in a Wayland session.
+  * Draw bar symbols from a file of finished drawings when one is set.' debian/changelog
+mkdir -p debian/patches
+cp /packaging/patches/drawn-symbols.patch debian/patches/
+echo drawn-symbols.patch > debian/patches/series
+debian/make-orig.sh "$work/engine"
+upstream=${ENGINE_VERSION%-*}
+cd "$work/engine"
+tar -xf "kilix-engine_$upstream.orig.tar.xz"
+cp -r git/debian "kilix-engine-$upstream/"
+(cd "kilix-engine-$upstream" && dpkg-buildpackage -us -uc)
+
+# --- kilix-native ---------------------------------------------------------
+# The full Kilix source package also builds programs that need libraries this
+# release does not carry, so this one holds the native helpers alone.
+fetch "$KILIX_REPO" "$KILIX_COMMIT" "$work/native/git"
+cd "$work/native/git"
+tree="$work/native/kilix-native-$NATIVE_VERSION"
+mkdir -p "$tree/third_party" "$tree/config"
+cp -r config/screensavers "$tree/config/"
+cp LICENSE "$tree/"
+cp -r debian "$tree/"
+for name in kitty-pty-broker kilix-state; do
+    path=third_party/$name
+    commit=$(git ls-tree HEAD "$path" | awk '{print $3}')
+    fetch "$(git config -f .gitmodules "submodule.$path.url")" "$commit" "$work/native/$name"
+    mkdir "$tree/$path"
+    git -C "$work/native/$name" archive HEAD | tar -xf - -C "$tree/$path"
+    echo "$path $commit" >> "$work/native/pins"
+done
+cd "$tree"
+rm -f debian/kilix.* debian/make-source.sh debian/stage-private-bus.py debian/changelog
+cp "$work/native/pins" debian/bundled-submodules.pins
+cut -d' ' -f1 "$work/native/pins" > debian/bundled-submodules
+python3 - <<'PY'
+import re
+control = open('debian/control').read().split('\n\n')
+head = control[0].replace('Source: kilix\n', 'Source: kilix-native\n')
+for unused in ('libkilix-encodec', 'libonnxruntime-dev', 'libsamplerate0-dev',
+               'libssl-dev', 'libzstd-dev', 'pkgconf', 'zlib1g-dev'):
+    head = re.sub(rf'^ {unused},?\n', '', head, flags=re.M)
+head = re.sub(r',(\nStandards-Version)', r'\1', head)
+body = [p for p in control if p.startswith('Package: kilix-native\n')]
+assert len(body) == 1
+open('debian/control', 'w').write(head + '\n\n' + body[0].rstrip() + '\n')
+text = open('debian/copyright').read().split('\n\n')
+kept = [p for p in text if not p.startswith('Files: third_party/')
+        or p.startswith(('Files: third_party/kitty-pty-broker/', 'Files: third_party/kilix-state/'))]
+open('debian/copyright', 'w').write('\n\n'.join(kept).rstrip() + '\n')
+PY
+changelog kilix-native "$NATIVE_VERSION" \
+    "  * Build the native helpers alone, from Kilix ${KILIX_COMMIT:0:12}." debian/changelog
+dpkg-buildpackage -us -uc
+
+# --- kilix-volume ---------------------------------------------------------
+fetch "$VOLUME_REPO" "$VOLUME_COMMIT" "$work/volume/git"
+tree="$work/volume/kilix-volume-$VOLUME_VERSION"
+mkdir -p "$tree/src" "$tree/tools"
+cd "$work/volume/git"
+cp -r tools/volume "$tree/tools/"
+cp -r src/kilix_tui "$tree/src/"
+mkdir "$tree/src/kilix_desk"
+cp src/kilix_desk/{__init__,tango}.py "$tree/src/kilix_desk/"
+cp LICENSE "$tree/"
+cp -r /packaging/kilix-volume "$tree/debian"
+changelog kilix-volume "$VOLUME_VERSION" \
+    "  * The volume control alone, from kilix-tui-utils ${VOLUME_COMMIT:0:12}." "$tree/debian/changelog"
+(cd "$tree" && dpkg-buildpackage -us -uc)
+
+# --- kilix-dictation ------------------------------------------------------
+fetch "$VOICE_REPO" "$VOICE_COMMIT" "$work/dictation/git"
+tree="$work/dictation/kilix-dictation-$DICTATION_VERSION"
+mkdir -p "$tree/whistle"
+git -C "$work/dictation/git" archive HEAD | tar -xf - -C "$tree"
+cd "$tree/whistle"
+get() { curl -fsSL -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
+get "$MODEL_URL/whistle.cact" whistle.cact "$MODEL_SHA256"
+get "$MODEL_URL/LICENSE" LICENSE "$APACHE_SHA256"
+get "$RUNTIME_URL/python/$RUNTIME_WHEEL" "$work/dictation/runtime.whl" "$RUNTIME_WHEEL_SHA256"
+python3 -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("needle/libneedle3.so"))' \
+    "$work/dictation/runtime.whl" > libneedle3.so
+echo "$RUNTIME_SHA256  libneedle3.so" | sha256sum -c -
+cp -r /packaging/kilix-dictation "$tree/debian"
+changelog kilix-dictation "$DICTATION_VERSION" \
+    "  * Dictation from kilix-voice ${VOICE_COMMIT:0:12} with the Whistle model included." "$tree/debian/changelog"
+(cd "$tree" && dpkg-buildpackage -us -uc)
+
+# --- collect --------------------------------------------------------------
+cd "$work"
+cp engine/*.deb engine/*.dsc engine/*.orig.tar.xz engine/*.debian.tar.xz "$release/"
+for part in native volume dictation; do
+    cp "$part"/*.deb "$part"/*.dsc "$part"/*.tar.xz "$release/"
+done
+rm -f "$release"/*-dbgsym_*
+lintian --fail-on none --suppress-tags initial-upload-closes-no-bugs "$release"/*.deb || true

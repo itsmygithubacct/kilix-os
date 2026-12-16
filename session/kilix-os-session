@@ -45,6 +45,18 @@ if [ "$KILIX_OS_PERSIST" = 1 ] && [ -x "$broker" ] && [ -n "${XDG_RUNTIME_DIR:-}
     export KITTY_PTY_BROKER_STARTUP_TOKEN
 fi
 
+# Dictation: the kilix-dictation package holds the model and its runtime. The
+# voice service looks for models in the user's own directory, so link it there.
+dictation=${KILIX_OS_DICTATION:-/usr/lib/kilix-dictation}
+if [ -r "$dictation/whistle/whistle.cact" ]; then
+    export KILIX_VOICE_WHISTLE_LIBRARY="$dictation/whistle/libneedle3.so"
+    voice="${KILIX_DATA_HOME:-${KILIX_STORAGE_HOME:-${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix}/data}/voice"
+    if [ ! -e "$voice/models/whistle" ]; then
+        (umask 077; mkdir -p "$voice/models" && ln -sfn "$dictation/whistle" "$voice/models/whistle") \
+            || echo "kilix-os: dictation is off, $voice is not writable" >&2
+    fi
+fi
+
 cd "$HOME"
 user_conf="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os/kilix.conf"
 if [ -r "$user_conf" ]; then

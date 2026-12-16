@@ -1,0 +1,92 @@
+Description: Draw bar symbols from a file of finished drawings
+ KILIX_CHROME_SYMBOLS_FILE names a small file of masks. The engine scales
+ them, so the symbols look as Neuronte draws them without its library or nets.
+Author: itsmygithubacct <itsmygithubacct@users.noreply.github.com>
+License: GPL-3
+
+diff --git a/kitty/kilix_neuronte.py b/kitty/kilix_neuronte.py
+index f9b7950ce..4bb993b93 100644
+--- a/kitty/kilix_neuronte.py
++++ b/kitty/kilix_neuronte.py
+@@ -64,6 +64,7 @@
+ from .kilix_chrome.settings import chrome_value
+ 
+ ENABLED_KEY = 'KILIX_NEURONTE'            # auto (default) or off
++DRAWN_KEY = 'KILIX_CHROME_SYMBOLS_FILE'   # a file of finished two-cell drawings; used in place of any net
+ WEIGHTS_KEY = 'KILIX_NEURONTE_WEIGHTS'    # weight file names, first match draws
+ # The chrome's own bundles first (two-cell drawings, then the one-cell ones
+ # they fall back to), then the terminal bundles that hold the rest.
+@@ -674,6 +675,64 @@ def enlarged(self, handle: ctypes.c_void_p, codepoint: int, width: int, height:
+         return centred(mask, cell_w, box, width, height)
+ 
+ 
++def shrink(mask: bytes, size: int, out: int) -> bytes:
++    """A ``size`` by ``size`` mask averaged down to ``out`` by ``out``, with part pixels weighed."""
++    spans = []
++    for i in range(out):
++        start, end = i * size / out, (i + 1) * size / out
++        spans.append([(p, min(end, p + 1) - max(start, p)) for p in range(int(start), min(size, math.ceil(end)))])
++    rows = [[sum(mask[y * size + p] * share for p, share in span) for span in spans] for y in range(size)]
++    scale = (out / size) ** 2
++    return bytes(
++        min(255, int(sum(rows[p][x] * share for p, share in span) * scale + 0.5))
++        for span in spans for x in range(out))
++
++
++class DrawnSource(GlyphSource):
++    """Bar symbols from a file of finished drawings: no Neuronte library and no weights.
++
++    The file is "KSYM1", a JSON line with the size of a drawing and the code
++    points, then every drawing as 8-bit coverage, compressed with zlib. Each
++    is a square drawn for two cells. The moons and the bell keep the
++    stand-ins of this module, and every other character its font.
++    """
++
++    MAX_BYTES = 16 * 1024 * 1024
++
++    def __init__(self, path: str) -> None:
++        import json
++        import zlib
++        super().__init__(None)
++        with open(path, 'rb') as f:
++            magic, head, packed = f.read(self.MAX_BYTES).split(b'\n', 2)
++        info = json.loads(head)
++        size, symbols = info['width'], info['symbols']
++        if magic != b'KSYM1' or size != info['height'] or not 16 <= size <= MAX_CELL:
++            raise ValueError(f'{path} is not a file of symbol drawings')
++        count = size * size
++        if count * len(symbols) > self.MAX_BYTES:
++            raise ValueError(f'{path} holds too many drawings')
++        data = zlib.decompressobj().decompress(packed, count * len(symbols) + 1)
++        if len(data) != count * len(symbols):
++            raise ValueError(f'{path} is damaged')
++        self.size = size
++        self.drawings = {
++            cp: data[i * count:(i + 1) * count] for i, cp in enumerate(symbols)
++            if cp in TWO_CELL_SYMBOLS and is_private_use(cp)}
++
++    def can_draw(self, codepoint: int) -> int:
++        return (1 if has_stand_in(codepoint) else 0) | (2 if codepoint in self.drawings else 0)
++
++    def two_cell_source_of(self, codepoint: int) -> str:
++        return 'drawn' if codepoint in self.drawings else ''
++
++    def draw_two_cells(self, codepoint: int, width: int, height: int) -> bytes | None:
++        if (mask := self.drawings.get(codepoint)) is None:
++            return None
++        side = min(width, height, self.size)
++        return centred(shrink(mask, self.size, side), side, (0, 0, side, side), width, height)
++
++
+ def weight_paths(root: str, names: str) -> list[str]:
+     ans = []
+     for name in names.replace(',', ' ').split():
+@@ -689,6 +748,8 @@ def weight_paths(root: str, names: str) -> list[str]:
+ def build_source(environ: dict[str, str] | os._Environ[str] = os.environ) -> GlyphSource | None:
+     if chrome_value(ENABLED_KEY, 'auto').strip().lower() in _OFF:
+         return None
++    if drawn := chrome_value(DRAWN_KEY, '').strip():
++        return DrawnSource(drawn)
+     root = neuronte_root(environ)
+     library = environ.get('NEURONTE_LIB') or os.path.join(root, 'build', 'libneuronte.so')
+     weather = weather_mode(chrome_value(WEATHER_KEY, WEATHER_COLOUR))

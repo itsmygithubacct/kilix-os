@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+R := debian/kilix-dictation
+L := $(R)/usr/lib/kilix-dictation
+%:
+	dh $@
+override_dh_auto_build override_dh_auto_test:
+override_dh_auto_install:
+	install -d $(L)/voicelib $(L)/whistle $(R)/usr/bin
+	install -m 0755 kilix-stt kilix-voiced $(L)/
+	install -m 0644 VERSION $(L)/
+	install -m 0644 voicelib/*.py $(L)/voicelib/
+	install -m 0644 whistle/whistle.cact whistle/libneedle3.so whistle/LICENSE $(L)/whistle/
+	ln -s ../lib/kilix-dictation/kilix-stt ../lib/kilix-dictation/kilix-voiced $(R)/usr/bin/
+# The prebuilt runtime is shipped exactly as its makers published it.
+override_dh_strip:

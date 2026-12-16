@@ -4,9 +4,9 @@ A bare-bones Debian session that boots straight into
 [Kilix](https://github.com/itsmygithubacct/kilix#readme) and runs nothing else.
 It is meant for old laptops and other machines with little memory or storage.
 
-![The kilix-os boot picture: the Kilix fire kitten above the name](docs/boot-splash.png)
+![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.1.0, the first version. There is no installer image: kilix-os is
+**Status:** 0.2.0. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -20,7 +20,9 @@ a small set of files added to an existing Debian 13 system.
 - Keeps the other text consoles: `Ctrl+Alt+F2` is always a normal login.
 - Keeps shells alive through an engine crash and puts the first one back where
   it was, with a small memory limit per pane.
-- Can show the fire kitten while the machine starts.
+- Shows volume, microphone, Wi-Fi, battery and clock at the end of the top bar.
+- Takes dictation offline, with a 17 MB speech model included.
+- Can show [the fire kitten](docs/boot-splash.png) while the machine starts.
 
 ## kilix-os or Plebian-OS?
 
@@ -32,27 +34,41 @@ system. kilix-os shares its terminal and leaves out the rest.
 | Session | systemd, cage, Kilix engine | LightDM, Xorg, Openbox, Pleb, Kilix |
 | Desktop | none | Kilix 95 |
 | Graphical programs | none set up | open in Kilix tabs |
-| Voice, models, games, app catalog | no | yes |
+| Voice | dictation with one small English model | dictation and read-aloud, choice of models |
+| Games, app catalog | no | yes |
 | Telemetry sampler and session logs | off | on |
 | Install | files on an existing Debian 13 | installer ISO |
 
 ## Install
 
-You need Debian 13 on AMD64, a working display driver with OpenGL 3.3, and two
-Kilix packages: `kilix-engine` and `kilix-native`. They are not in Debian and
-are not published as separate downloads yet, so for now you build them from the
-Kilix sources.
+You need Debian 13 on AMD64 and a working display driver with OpenGL 3.3.
+
+Download the four `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
+directory, then check and install them there:
 
 ```sh
-sudo apt install --no-install-recommends cage libpam-systemd \
-    libwayland-cursor0 libwayland-egl1 libgl1-mesa-dri \
-    dbus-user-session fonts-dejavu-core
-sudo apt install ./kilix-engine_*.deb ./kilix-native_*.deb
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install --no-install-recommends ./kilix-*.deb cage libpam-systemd \
+    libgl1-mesa-dri dbus-user-session fonts-dejavu-core \
+    pulseaudio pulseaudio-utils network-manager polkitd
+```
 
+`kilix-volume`, `kilix-dictation`, the sound packages and NetworkManager are
+only needed for their widgets. If you use PipeWire, keep it and leave out
+`pulseaudio`. NetworkManager does not take over a connection that is already set
+up in `/etc/network/interfaces`; move it yourself for the Wi-Fi card to see it.
+
+Unpack the kilix-os source archive and, inside it, run:
+
+```sh
 ./install.sh check              # reports what is missing
 sudo ./install.sh install       # copies files; does not change how you log in
 sudo ./install.sh enable USER   # log USER in from the next boot
 ```
+
+**Updates:** Debian's own updates do not cover these four packages, because there
+is no apt repository for them yet. Watch the Releases page, and install newer
+packages the same way.
 
 For the boot picture, which adds `splash` to the GRUB command line and rebuilds
 the initramfs:
@@ -71,6 +87,25 @@ Anyone who can reach the keyboard gets the logged-in user's session without a
 password. `enable` refuses root, and refuses a user who has passwordless sudo,
 because the two together give root to whoever opens the lid. There is no screen
 lock yet.
+
+## Widgets
+
+| Widget | Click | Double-click |
+|---|---|---|
+| Volume | a small volume card | the full mixer |
+| Microphone | start or stop dictation | |
+| Wi-Fi | the current connection | NetworkManager, to join a network |
+| Battery | charge and state | show or hide the percentage |
+| Clock | date, then calendar | |
+
+**Dictation:** allow the microphone once by running `kilix-stt --grant-consent`
+in Kilix. After that, click the microphone and speak. The text appears at the
+prompt when you pause, and Enter is never pressed for you. Nothing you say leaves
+the computer. On a 2014 Celeron laptop, five seconds of speech take about seven
+seconds to recognise.
+
+A right-click on any widget but volume looks for the full Kilix settings, which
+kilix-os does not have, and says so. Hide a widget in `chrome.conf`.
 
 ## Settings
 
@@ -105,7 +140,20 @@ Edits to the settings files apply at the next login, or with `Ctrl+Shift+F5`.
 `sh tests/run.sh` runs the offline tests. They need no root, display or Kilix.
 The boot picture's sources are in [art/](art/README.md).
 
+`packaging/build.sh OUTDIR` rebuilds the four Kilix packages and their source
+packages in a Debian 13 container, from the public commits in
+[packaging/pins.env](packaging/pins.env). It adds one
+[engine patch](packaging/patches/drawn-symbols.patch).
+
+The widget symbols are finished drawings in `assets/widgets.ksym`, made once by
+[Neuronte](https://github.com/itsmygithubacct/neuronte-v2) with
+`art/symbols/draw.py`. Neuronte itself is not installed.
+
 ## License
 
 [MIT](LICENSE). Kilix and its engine, a kitty fork, are separate programs under
-the GPL version 3. kilix-os starts them and does not include their code. The boot picture is original artwork under the MIT license.
+the GPL version 3, and so is the voice service. kilix-os starts them and does not
+include their code, apart from the engine patch in `packaging/patches`, which is
+under the engine's license. Each release carries the matching source packages.
+The Whistle speech model and its runtime, by Cactus Compute, are under the Apache
+license 2.0. The boot picture is original artwork under the MIT license.

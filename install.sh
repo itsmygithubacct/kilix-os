@@ -51,6 +51,14 @@ check() {
     else
         echo "warning  no pane broker (kilix-native): shells will not survive a crash"
     fi
+    optional() { # COMMAND PACKAGE WIDGET
+        if command -v "$1" >/dev/null 2>&1; then echo "ok       $3"
+        else echo "warning  $3 needs the package $2"; fi
+    }
+    optional kilix-volume kilix-volume "volume widget"
+    optional pactl pulseaudio-utils "sound"
+    optional nmcli network-manager "Wi-Fi widget"
+    optional kilix-voiced kilix-dictation "dictation"
     if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"
     else echo "missing  /dev/dri/card*"; bad=1; fi
     return "$bad"
@@ -59,19 +67,27 @@ check() {
 install_files() {
     need_root
     install -d "$dest/usr/lib/kilix-os" "$dest/etc/kilix-os" \
-        "$dest/etc/pam.d" "$dest/usr/lib/systemd/system" "$dest$theme"
+        "$dest/etc/pam.d" "$dest/usr/lib/systemd/system" "$dest$theme" \
+        "$dest/usr/share/kilix-os"
+    install -m 0644 "$here/assets/widgets.ksym" "$dest/usr/share/kilix-os/"
     install -m 0755 "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
     install -m 0644 "$here/systemd/kilix-os@.service" "$dest/usr/lib/systemd/system/"
     install -m 0644 "$here/pam/kilix-os" "$dest/etc/pam.d/kilix-os"
     install -m 0644 "$here"/plymouth/kilix-os/* "$dest$theme/"
+    # A copy of the settings as shipped tells an unedited file, which an upgrade
+    # replaces, from one you changed, which it keeps.
+    shipped="$dest/usr/share/kilix-os/config"
+    install -d "$shipped"
     for name in session.conf kilix.conf chrome.conf; do
         target="$dest/etc/kilix-os/$name"
-        if [ -e "$target" ] && ! cmp -s "$here/config/$name" "$target"; then
+        if [ -e "$target" ] && ! cmp -s "$here/config/$name" "$target" \
+            && ! cmp -s "$shipped/$name" "$target"; then
             install -m 0644 "$here/config/$name" "$target.new"
             echo "kept your $target; the new version is $target.new"
         else
             install -m 0644 "$here/config/$name" "$target"
         fi
+        install -m 0644 "$here/config/$name" "$shipped/$name"
     done
     [ -n "$dest" ] || systemctl daemon-reload
     echo "installed; autologin is unchanged"
@@ -142,7 +158,7 @@ uninstall_files() {
     if [ -z "$dest" ] && [ -e "$grub_part" ]; then set_splash off; fi
     rm -f "$dest/usr/lib/kilix-os/kilix-os-session" \
         "$dest/usr/lib/systemd/system/kilix-os@.service" "$dest/etc/pam.d/kilix-os"
-    rm -rf "$dest$theme"
+    rm -rf "$dest$theme" "$dest/usr/share/kilix-os"
     rmdir "$dest/usr/lib/kilix-os" 2>/dev/null || :
     [ -n "$dest" ] || systemctl daemon-reload
     echo "removed; settings are still in $dest/etc/kilix-os"
