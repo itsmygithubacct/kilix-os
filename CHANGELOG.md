@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- tmux, `tb` and `nmtui` are required. `install.sh check` reports them when they
+  are missing, and `enable` refuses to continue.
+- New `tmux-cli` package with the `tb` command.
+
 ## 0.2.0
 
 - Volume, microphone and Wi-Fi widgets beside the battery and the clock.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build kilix-engine and kilix-native, with their source packages, from the
+# Build the release packages, with their source packages, from the
 # public commits in pins.env. Needs Docker and the network.
 #
 #   packaging/build.sh OUTDIR

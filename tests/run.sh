@@ -90,6 +90,17 @@ DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
 [ ! -e "$tmp/root/usr/share/plymouth/themes/kilix-os" ] || fail "theme left behind"
 [ -e "$tmp/root/etc/kilix-os/kilix.conf" ] || fail "uninstall removed settings"
 
+# tmux, tb and nmtui are required, not optional.
+mkdir -p "$tmp/bin"
+for c in dirname ls grep cat basename; do ln -s "$(command -v $c)" "$tmp/bin/$c"; done
+PATH="$tmp/bin" /bin/sh ./install.sh check > "$tmp/out" && fail "check passed without its requirements"
+has "missing  tmux, from the package tmux"
+has "missing  tb, from the package tmux-cli"
+has "missing  nmtui, from the package network-manager"
+for c in tmux tb nmtui; do printf '#!/bin/sh\n' > "$tmp/bin/$c"; chmod +x "$tmp/bin/$c"; done
+PATH="$tmp/bin" /bin/sh ./install.sh check > "$tmp/out" || :
+has "ok       tmux"; has "ok       tb"; has "ok       nmtui"
+
 rc=0; ./install.sh bogus > /dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "unknown command exit status $rc"
 echo "all tests passed"

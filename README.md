@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.2.0. There is no installer image: kilix-os is
+**Status:** 0.2.1. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -21,6 +21,8 @@ a small set of files added to an existing Debian 13 system.
 - Keeps shells alive through an engine crash and puts the first one back where
   it was, with a small memory limit per pane.
 - Shows volume, microphone, Wi-Fi, battery and clock at the end of the top bar.
+- Includes [tmux](https://github.com/tmux/tmux), its command-line helper `tb`
+  and `nmtui` for joining networks.
 - Takes dictation offline, with a 17 MB speech model included.
 - Can show [the fire kitten](docs/boot-splash.png) while the machine starts.
 
@@ -43,20 +45,26 @@ system. kilix-os shares its terminal and leaves out the rest.
 
 You need Debian 13 on AMD64 and a working display driver with OpenGL 3.3.
 
-Download the four `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
+Download the five `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
 directory, then check and install them there:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-sudo apt install --no-install-recommends ./kilix-*.deb cage libpam-systemd \
+sudo apt install --no-install-recommends ./kilix-*.deb ./tmux-cli_*.deb \
+    tmux network-manager polkitd cage libpam-systemd \
     libgl1-mesa-dri dbus-user-session fonts-dejavu-core \
-    pulseaudio pulseaudio-utils network-manager polkitd
+    pulseaudio pulseaudio-utils
 ```
 
-`kilix-volume`, `kilix-dictation`, the sound packages and NetworkManager are
-only needed for their widgets. If you use PipeWire, keep it and leave out
-`pulseaudio`. NetworkManager does not take over a connection that is already set
-up in `/etc/network/interfaces`; move it yourself for the Wi-Fi card to see it.
+tmux, `tb` (the `tmux-cli` package, from
+[tmux-browse](https://github.com/itsmygithubacct/tmux-browse)) and `nmtui` (part
+of NetworkManager) are required: `enable` refuses to continue without them.
+`kilix-volume`, `kilix-dictation` and the sound packages are only needed for
+their widgets. If you use PipeWire, keep it and leave out `pulseaudio`.
+
+NetworkManager does not take over a connection that is already set up in
+`/etc/network/interfaces`; move it yourself for `nmtui` and the Wi-Fi widget to
+see it.
 
 Unpack the kilix-os source archive and, inside it, run:
 
@@ -66,7 +74,7 @@ sudo ./install.sh install       # copies files; does not change how you log in
 sudo ./install.sh enable USER   # log USER in from the next boot
 ```
 
-**Updates:** Debian's own updates do not cover these four packages, because there
+**Updates:** Debian's own updates do not cover these five packages, because there
 is no apt repository for them yet. Watch the Releases page, and install newer
 packages the same way.
 
@@ -140,8 +148,7 @@ Edits to the settings files apply at the next login, or with `Ctrl+Shift+F5`.
 `sh tests/run.sh` runs the offline tests. They need no root, display or Kilix.
 The boot picture's sources are in [art/](art/README.md).
 
-`packaging/build.sh OUTDIR` rebuilds the four Kilix packages and their source
-packages in a Debian 13 container, from the public commits in
+`packaging/build.sh OUTDIR` rebuilds the five packages and their source packages in a Debian 13 container, from the public commits in
 [packaging/pins.env](packaging/pins.env). It adds one
 [engine patch](packaging/patches/drawn-symbols.patch).
 

@@ -41,6 +41,10 @@ check() {
         if [ -x "$path" ]; then echo "ok       $path"
         else echo "missing  $path"; bad=1; fi
     done
+    for need in tmux:tmux tb:tmux-cli nmtui:network-manager; do
+        if command -v "${need%%:*}" >/dev/null 2>&1; then echo "ok       ${need%%:*}"
+        else echo "missing  ${need%%:*}, from the package ${need#*:}"; bad=1; fi
+    done
     # The engine opens these at run time, so its package does not pull them in.
     for lib in libwayland-cursor.so.0 libwayland-egl.so.1; do
         if /sbin/ldconfig -p | grep -q "$lib"; then echo "ok       $lib"
@@ -57,7 +61,6 @@ check() {
     }
     optional kilix-volume kilix-volume "volume widget"
     optional pactl pulseaudio-utils "sound"
-    optional nmcli network-manager "Wi-Fi widget"
     optional kilix-voiced kilix-dictation "dictation"
     if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"
     else echo "missing  /dev/dri/card*"; bad=1; fi

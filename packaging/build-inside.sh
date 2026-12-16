@@ -117,10 +117,20 @@ changelog kilix-dictation "$DICTATION_VERSION" \
     "  * Dictation from kilix-voice ${VOICE_COMMIT:0:12} with the Whistle model included." "$tree/debian/changelog"
 (cd "$tree" && dpkg-buildpackage -us -uc)
 
+# --- tmux-cli -------------------------------------------------------------
+fetch "$TMUX_CLI_REPO" "$TMUX_CLI_COMMIT" "$work/tmux/git"
+tree="$work/tmux/tmux-cli-$TMUX_CLI_VERSION"
+mkdir "$tree"
+git -C "$work/tmux/git" archive HEAD tb.py lib bin docs/tb.md LICENSE | tar -xf - -C "$tree"
+cp -r /packaging/tmux-cli "$tree/debian"
+changelog tmux-cli "$TMUX_CLI_VERSION" \
+    "  * The tb command, from tmux-cli ${TMUX_CLI_COMMIT:0:12}." "$tree/debian/changelog"
+(cd "$tree" && dpkg-buildpackage -us -uc)
+
 # --- collect --------------------------------------------------------------
 cd "$work"
 cp engine/*.deb engine/*.dsc engine/*.orig.tar.xz engine/*.debian.tar.xz "$release/"
-for part in native volume dictation; do
+for part in native volume dictation tmux; do
     cp "$part"/*.deb "$part"/*.dsc "$part"/*.tar.xz "$release/"
 done
 rm -f "$release"/*-dbgsym_*
