@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from . import addons, system
+from . import addons, notices, system
 
 ANSWERS = os.environ.get("KILIX_OS_ANSWERS", "/usr/lib/kilix-ask")
 NEEDLE = os.environ.get("KILIX_OS_NEEDLE", "/usr/share/kilix-needle/kilix-needle")
@@ -16,6 +16,7 @@ which runs only after you type yes.
 
   kilix ask "what's using the most memory?"
   kilix ask "find pdf files in Downloads"
+  kilix ask "remind me in 10 minutes to stretch"
   kilix ask "what can you do?"   lists every kind of question
 
   --yes    act without the yes/no prompt
@@ -41,6 +42,9 @@ def run(*argv):
 
 def dispatch(text, yes):
     """Answer or do one request. Returns 0 or 1."""
+    reminder = notices.parse(text)
+    if reminder:
+        return notices.remind(*reminder)
     status = run(f"{ANSWERS}/answer", text)
     if status == 4:
         program = addons.path_of("kilix-help-llm")

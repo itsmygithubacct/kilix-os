@@ -1,0 +1,234 @@
+Description: Show messages from a notification service in the bar
+ With KILIX_CHROME_NOTICES=1 the bar shows the newest message from
+ $XDG_RUNTIME_DIR/kilix-notices/bar.json, then a bell with a count. A click
+ opens `kilix notifications`.
+Author: itsmygithubacct <itsmygithubacct@users.noreply.github.com>
+License: GPL-3
+
+diff --git a/kitty/kilix_chrome/lifecycle.py b/kitty/kilix_chrome/lifecycle.py
+index 80fdcf5..8ac1bbc 100644
+--- a/kitty/kilix_chrome/lifecycle.py
++++ b/kitty/kilix_chrome/lifecycle.py
+@@ -46,9 +46,11 @@ def ensure_chrome_timers() -> None:
+     from ..kilix_memory import ensure_pane_memory_timer
+     from ..kilix_system_load import ensure_system_load_timer
+     from ..kilix_windows import ensure_windows_timer
++    from .notices import ensure_notices_timer
+     from .weather import ensure_weather_timer
+     ensure_timer(invalidate_all)
+     ensure_weather_timer()
++    ensure_notices_timer()
+     ensure_system_load_timer()
+     ensure_thermal_timer()
+     ensure_clock_timer()
+diff --git a/kitty/kilix_chrome/notices.py b/kitty/kilix_chrome/notices.py
+new file mode 100644
+index 0000000..ea8eef9
+--- /dev/null
++++ b/kitty/kilix_chrome/notices.py
+@@ -0,0 +1,129 @@
++"""Messages from a notification service, in the bar: the newest as text, then a bell.
++
++The service is a separate program. It writes ``bar.json`` in the user's runtime
++directory, and this looks at that file once a second. Nothing here takes the
++focus: the list of messages opens only on a click.
++"""
++
++import json
++import os
++import time
++from typing import NamedTuple
++
++from ..utils import which
++from .settings import chrome_enabled
++
++NOTICES_ACTION = 'kilix_show_notices'
++BELL_GLYPH = '\U0001f56d'
++REFRESH_SECONDS = 1.0
++MAX_BYTES = 16384
++MAX_CELLS = 60
++
++
++class Notice(NamedTuple):
++    text: str = ''
++    urgent: bool = False
++    until: float = 0.0  # 0: until it has been read
++    unread: int = 0
++    kept: int = 0
++
++
++_signature: tuple[int, ...] | None = None
++_notice = Notice()
++_drawn = ''
++_timer_started = False
++
++
++def path() -> str:
++    runtime = os.environ.get('XDG_RUNTIME_DIR', '')
++    return os.path.join(runtime, 'kilix-notices', 'bar.json') if runtime else ''
++
++
++def parse(raw: bytes, now: float) -> Notice:
++    """The service's file. Anything unexpected in it is no message at all."""
++    try:
++        data = json.loads(raw)
++        text = ''.join(c if c.isprintable() else ' ' for c in str(data['text']))[:400].strip()
++        until = float(data['until'])
++        if until:
++            until = min(until, now + 60)  # the clock may have been set back
++        return Notice(text, data['urgency'] == 2, until,
++                      max(0, int(data['unread'])), max(0, int(data['kept'])))
++    except (ValueError, KeyError, TypeError, OverflowError):
++        return Notice()
++
++
++def refresh() -> None:
++    global _signature, _notice
++    try:
++        st = os.stat(path())
++        signature = st.st_ino, st.st_mtime_ns, st.st_size
++        if signature == _signature:
++            return
++        with open(path(), 'rb') as f:
++            _notice = parse(f.read(MAX_BYTES), time.time())
++        _signature = signature
++    except OSError:
++        _signature, _notice = None, Notice()
++
++
++def shorten(text: str, cells: int) -> str:
++    from ..fast_data_types import truncate_point_for_length, wcswidth
++    if wcswidth(text) <= cells:
++        return text
++    return text[:truncate_point_for_length(text, max(0, cells - 1))].rstrip() + '…'
++
++
++def message(now: float | None = None) -> str:
++    """The text to show now, if any."""
++    n = _notice
++    return n.text if n.text and (n.until == 0 or n.until > (time.time() if now is None else now)) else ''
++
++
++def notices_segment(columns: int) -> tuple[str, str] | None:
++    if not chrome_enabled('KILIX_CHROME_NOTICES', '0') or not _notice.kept:
++        return None
++    if text := message():
++        # Leave the pages most of the bar.
++        return f' {BELL_GLYPH} {shorten(text, max(8, min(MAX_CELLS, columns // 3)))} ', NOTICES_ACTION
++    count = f' {min(_notice.unread, 99)}' if _notice.unread else ''
++    return f' {BELL_GLYPH}{count} ', NOTICES_ACTION
++
++
++def notice_colors() -> tuple[int, int] | None:
++    """Foreground and background while a message is showing."""
++    if not message():
++        return None
++    return 0xffffff, 0xcc0000 if _notice.urgent else 0x3465a4
++
++
++def notices_target() -> list[str] | None:
++    return [executable, 'notifications'] if (executable := which('kilix')) else None
++
++
++def _tick(timer_id: int | None = None) -> None:
++    global _drawn
++    if not chrome_enabled('KILIX_CHROME_NOTICES', '0'):
++        return
++    refresh()
++    drawn = f'{message()}\0{_notice.urgent}\0{_notice.unread}\0{bool(_notice.kept)}'
++    if drawn != _drawn:
++        _drawn = drawn
++        from ..fast_data_types import get_boss, mark_os_window_dirty, wakeup_main_loop
++        for manager in get_boss().all_tab_managers:
++            # Draw the bar now. Only marked, it is drawn after the next frame
++            # and shows up a frame late, which may be minutes on a quiet screen.
++            manager.update_tab_bar_data()
++            manager.mark_tab_bar_dirty()
++            mark_os_window_dirty(manager.os_window_id)
++        wakeup_main_loop()  # a timer runs inside the event wait, which does not draw
++
++
++def ensure_notices_timer() -> None:
++    global _timer_started
++    if _timer_started or not chrome_enabled('KILIX_CHROME_NOTICES', '0'):
++        return
++    _timer_started = True
++    refresh()
++    from ..fast_data_types import add_timer
++    add_timer(_tick, REFRESH_SECONDS, True)
+diff --git a/kitty/kilix_chrome/registry.py b/kitty/kilix_chrome/registry.py
+index 2d9bdbb..c50ae95 100644
+--- a/kitty/kilix_chrome/registry.py
++++ b/kitty/kilix_chrome/registry.py
+@@ -10,6 +10,7 @@
+ from ..kilix_memory import MEMORY_WIDGET_ACTION
+ from ..kilix_voice import DICTATE_ACTION, SPEAK_ACTION
+ from .layouts import LAYOUT_ACTION, show_layout_menu
++from .notices import NOTICES_ACTION, notices_target
+ from .providers import (
+     CALENDAR_WIDGET_ACTION,
+     DATE_WIDGET_ACTION,
+@@ -35,7 +36,7 @@
+     VOLUME_WIDGET_ACTION, NETWORK_WIDGET_ACTION, CALENDAR_WIDGET_ACTION,
+     DATE_WIDGET_ACTION, BATTERY_TOGGLE_ACTION, THERMAL_WIDGET_ACTION,
+     LAYOUT_ACTION, MEMORY_WIDGET_ACTION, SPEAK_ACTION, DICTATE_ACTION, WEATHER_ACTION,
+-    GPU_WIDGET_ACTION,
++    GPU_WIDGET_ACTION, NOTICES_ACTION,
+ ))
+ 
+ 
+@@ -108,7 +109,9 @@ def command(cmd: list[str] | None, title: str, columns: int, lines: int) -> None
+                            overlay_for=target.id,
+                            kilix_popup=ChromePopup(popup_action, columns, lines))
+ 
+-    if action == VOLUME_WIDGET_ACTION:
++    if action == NOTICES_ACTION:
++        command(notices_target(), 'Notifications', 72, 18)
++    elif action == VOLUME_WIDGET_ACTION:
+         mode = {'single': 'compact', 'double': 'full', 'right': 'settings'}.get(gesture, 'full')
+         title = {'compact': 'Volume', 'full': 'Volume Control', 'settings': 'Volume Settings'}[mode]
+         columns, lines = {'compact': (48, 12), 'full': (76, 24), 'settings': (52, 14)}[mode]
+diff --git a/kitty/tab_bar.py b/kitty/tab_bar.py
+index 5a8fd4a..4ddbbfc 100644
+--- a/kitty/tab_bar.py
++++ b/kitty/tab_bar.py
+@@ -39,6 +39,7 @@
+ )
+ from .kilix_chrome.lifecycle import ensure_chrome_timers
+ from .kilix_chrome.providers import start_menu_segment
++from .kilix_chrome.notices import NOTICES_ACTION, notice_colors, notices_segment
+ from .kilix_chrome.registry import segments_for
+ from .kilix_chrome.settings import chrome_value
+ from .kilix_system_load import system_gpu_bar_segment, system_load_segment
+@@ -1190,6 +1191,9 @@ def right_status_segments(self) -> tuple[tuple[str, str | None, int], ...]:
+         # The default inactive-tab foreground is #444, which is too dim for a
+         # persistent status control. Match the configured terminal foreground.
+         clock_fg = as_rgb(color_as_int(get_options().foreground))
++        # A message is leftmost, so the widgets stay where they are.
++        if (notice := notices_segment(self.screen.columns)) is not None:
++            ans.append((*notice, clock_fg))
+         # Whole-system CPU and RAM sit left of the temperature, in the same
+         # form as each pane's resource chip.
+         system = system_load_segment(self.os_window_id)
+@@ -1353,6 +1357,8 @@ def draw_right_status_segments(self, segments: Sequence[tuple[str, str | None, i
+             s.cursor.bold = bool(action)
+             s.cursor.italic = False
+             s.cursor.fg, s.cursor.bg = fg, bg
++            if action == NOTICES_ACTION and (colors := notice_colors()) is not None:
++                s.cursor.fg, s.cursor.bg = map(as_rgb, colors)
+             draw_attributed_string(text, s)
+             end = s.cursor.x
+             if action:
+diff --git a/kitty/window.py b/kitty/window.py
+index 7063f41..66a6731 100644
+--- a/kitty/window.py
++++ b/kitty/window.py
+@@ -2044,7 +2044,7 @@ def handle_cmd_end(self, exit_status: str = '') -> None:
+ 
+             nm = get_boss().notification_manager
+             cmd = nm.create_notification_cmd()
+-            cmd.title = 'kitty'
++            cmd.title = 'Kilix'
+             s = self.last_cmd_cmdline.replace('\\\n', ' ')
+             cmd.body = f'Command {s} finished with status: {exit_status}.\nClick to focus.'
+             cmd.only_when = OnlyWhen(when)

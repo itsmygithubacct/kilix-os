@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- Notifications: programs that send them, `kilix notify` and Kilix itself show
+  in the top bar, then as a bell with a count; a click opens the list. A small
+  service starts with the first message and exits when idle.
+- Messages for a low battery, lost Wi-Fi and a long command finished in
+  another pane.
+- Reminders, timers and alarms with `kilix remind` or `kilix ask "remind me…"`.
+- Needs `python3-gi`.
+
 ## 0.5.0
 
 - New `kilix` command. `kilix ask` answers questions about the machine, the

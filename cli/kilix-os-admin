@@ -24,7 +24,7 @@ LID_KEYS = ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchD
 ACTIONS = ("ignore", "lock", "suspend", "hibernate", "poweroff")
 DESK_GROUPS = ("audio", "video", "plugdev", "netdev", "bluetooth")
 RECONFIGURE = ("tzdata", "keyboard-configuration", "locales")
-BASE = ("cage", "tmux", "network-manager", "polkitd", "pulseaudio-utils", "physlock",
+BASE = ("cage", "tmux", "network-manager", "polkitd", "pulseaudio-utils", "physlock", "python3-gi",
         "swayidle", "plymouth", "plymouth-label")
 ADDON_TOOLS = ("git", "make", "ca-certificates")
 

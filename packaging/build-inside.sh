@@ -31,10 +31,11 @@ grep -q libwayland-cursor0 debian/control
 changelog kilix-engine "$ENGINE_VERSION" \
     '  * Depend on libwayland-cursor0 and libwayland-egl1, which are loaded at run
     time. Without them the engine cannot start in a Wayland session.
-  * Draw bar symbols from a file of finished drawings when one is set.' debian/changelog
+  * Draw bar symbols from a file of finished drawings when one is set.
+  * Show messages from a notification service in the bar when that is set.' debian/changelog
 mkdir -p debian/patches
-cp /packaging/patches/drawn-symbols.patch debian/patches/
-echo drawn-symbols.patch > debian/patches/series
+cp /packaging/patches/*.patch debian/patches/
+printf '%s\n' drawn-symbols.patch notices.patch > debian/patches/series
 debian/make-orig.sh "$work/engine"
 upstream=${ENGINE_VERSION%-*}
 cd "$work/engine"

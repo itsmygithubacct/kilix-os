@@ -3,7 +3,7 @@ import glob
 import os
 import socket
 
-from . import addons, power, sizer, system
+from . import addons, notices, power, sizer, system
 from .ui import Row
 
 REMOTE = f"{system.DATA}/remote-control"
@@ -14,6 +14,7 @@ BASE = [("/usr/bin/cage", "cage", "shows Kilix full-screen"),
         ("/usr/bin/pactl", "pulseaudio-utils", "volume"),
         ("/usr/bin/physlock", "physlock", "screen lock"),
         ("/usr/bin/swayidle", "swayidle", "idle lock and sleep"),
+        ("/usr/lib/python3/dist-packages/gi/__init__.py", "python3-gi", "notifications"),
         ("/usr/sbin/plymouthd", "plymouth", "boot picture")]
 KILIX = [("/usr/lib/kilix/engine/bin/kitty", "kilix-engine", "the terminal"),
          ("/usr/lib/kilix/native/kitty-pty-broker", "kilix-native", "keeps shells alive"),
@@ -202,6 +203,7 @@ def rows():
             Row("Wi-Fi and network", socket.gethostname(), page("Wi-Fi and network", network_rows)),
             Row("Time, keyboard and language", "", page("Time, keyboard and language", region_rows)),
             Row("Power management", power.battery(), page("Power management", power.rows)),
+            Row("Notifications", "", page("Notifications", notices.settings_rows)),
             Row("Packages", "", page("Packages", package_rows)),
             Row("Add-ons", "", page("Add-ons", addon_rows)),
             Row("Models", "", page("Models", addons.model_rows)),

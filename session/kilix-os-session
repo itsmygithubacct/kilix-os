@@ -73,6 +73,19 @@ if [ -x "$idle" ] && command -v swayidle > /dev/null 2>&1; then
     "$idle" guard $$ &
 fi
 
+# Notifications: let the session bus start the service for the first message.
+# The entry is in the runtime directory, so other desktops never see it.
+bus_dir="${XDG_RUNTIME_DIR:-/nonexistent}/dbus-1/services"
+service=${KILIX_OS_NOTIFY:-/usr/lib/kilix-os/kilix-os-notify-service}
+if grep -q '^KILIX_CHROME_NOTICES=1' "$conf_dir/chrome.conf" 2> /dev/null \
+    && [ -x "$service" ] && [ -d "$bus_dir" ] && python3 -Ic 'import gi' 2> /dev/null; then
+    printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=%s\n' "$service" \
+        > "$bus_dir/org.freedesktop.Notifications.service"
+    [ ! -x "$idle" ] || "$idle" alerts $$ &
+else
+    rm -f "$bus_dir/org.freedesktop.Notifications.service"
+fi
+
 # Remote control of the engine is off unless the user allowed it for Kilix Ask.
 if [ -e "$data/remote-control" ]; then
     set -- -o allow_remote_control=socket-only -o listen_on=unix:@kilix-os "$@"

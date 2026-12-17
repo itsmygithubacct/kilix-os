@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.5.0. There is no installer image: kilix-os is
+**Status:** 0.6.0. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -25,6 +25,8 @@ a small set of files added to an existing Debian 13 system.
   and `nmtui` for joining networks.
 - Has its own settings screens: `kilix-os config` and `kilix-os power-management`.
 - Answers plain questions and requests with `kilix ask`.
+- Shows notifications from programs in the top bar, without taking the keyboard,
+  and sets reminders.
 - Locks the screen on request, when idle, or before sleep.
 - Takes dictation and reads the screen aloud, offline. Neither stays in memory
   between uses.
@@ -57,7 +59,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install --no-install-recommends ./kilix-*.deb ./tmux-cli_*.deb \
     ./plebian-model-sizer_*.deb physlock swayidle tmux network-manager polkitd cage libpam-systemd \
     libgl1-mesa-dri dbus-user-session fonts-dejavu-core \
-    pulseaudio pulseaudio-utils
+    pulseaudio pulseaudio-utils python3-gi
 ```
 
 tmux, `tb` (the `tmux-cli` package, from
@@ -66,7 +68,8 @@ NetworkManager), the screen locker (`physlock` and `swayidle`) and the model
 sizer are required: `enable` refuses to continue without them.
 `kilix-volume`, `kilix-dictation` and the sound packages are only needed for
 their widgets. `kilix-ask`, `kilix-needle` and `kilix-content` are for `kilix ask`
-and add-ons. If you use PipeWire, keep it and leave out `pulseaudio`.
+and add-ons. `python3-gi` runs the notification service, and `libnotify-bin`
+adds `notify-send` if you want it. If you use PipeWire, keep it and leave out `pulseaudio`.
 
 NetworkManager does not take over a connection that is already set up in
 `/etc/network/interfaces`; move it yourself for `nmtui` and the Wi-Fi widget to
@@ -159,6 +162,31 @@ in a private history file in your home directory; `KILIX_NEEDLE_HISTORY=0` turns
 `tts`, `app install` and `@`. This is a small command written for kilix-os. Full
 Kilix has many more, and `install.sh` leaves its `kilix` alone if it is already
 in `/usr/bin`.
+
+## Notifications
+
+Programs send notifications the usual way, such as `notify-send` or a browser,
+and so does `kilix notify "title" "text"`. The newest one shows in blue in the
+top bar, beside the widgets, for a few seconds; urgent ones are red and stay
+until you look. Then a bell shows how many you have not seen. Click it for the
+list, where Enter opens a message or the program that sent it. Nothing pops up
+over your work or takes the keyboard.
+
+kilix-os also tells you about a low battery, a lost Wi-Fi connection, and a
+command that took over 30 seconds in a pane you are not looking at.
+
+```sh
+kilix ask "remind me in 10 minutes to check the oven"
+kilix remind at 7:30 to leave       # kilix remind alone lists and cancels them
+kilix notifications                 # the list; also the bell
+```
+
+Reminders are user timers in systemd and do not survive a restart. The service
+starts with the first message, keeps the last 50 in memory only, and exits a
+few seconds after it was last used. The settings, such as showing only urgent
+messages and the battery level to warn at, are in `kilix-os config`,
+Notifications; `KILIX_CHROME_NOTICES=0` in `chrome.conf` turns it all off.
+The locked screen shows no messages.
 
 ## Widgets
 

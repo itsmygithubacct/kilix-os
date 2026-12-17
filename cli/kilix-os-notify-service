@@ -1,0 +1,198 @@
+#!/usr/bin/python3 -I
+"""Desktop notifications for a kilix-os session.
+
+The session bus starts this for the first message and it exits a few seconds
+after the last one. It draws nothing: it keeps the messages in the user's
+runtime directory, which is RAM. Kilix shows the newest in its top bar, and
+`kilix notifications` lists them.
+"""
+import json
+import os
+import sys
+import time
+
+import gi
+from gi.repository import Gio, GLib
+
+NAME, PATH = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+OWN = "io.github.itsmygithubacct.KilixOS.Notices"
+XML = f"""<node><interface name="{NAME}">
+<method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/>
+<arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/>
+<arg type="a{{sv}}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+<method name="CloseNotification"><arg type="u" direction="in"/></method>
+<method name="GetCapabilities"><arg type="as" direction="out"/></method>
+<method name="GetServerInformation"><arg type="s" direction="out"/><arg type="s" direction="out"/>
+<arg type="s" direction="out"/><arg type="s" direction="out"/></method>
+<signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal>
+<signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
+</interface><interface name="{OWN}">
+<method name="Invoke"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
+<method name="Dismiss"><arg type="u" direction="in"/></method>
+<method name="MarkRead"/><method name="Clear"/>
+</interface></node>"""
+EXPIRED, DISMISSED, CLOSED = 1, 2, 3
+KEEP, STAY = 50, 3      # messages kept; seconds to wait for another one
+LOW, NORMAL, CRITICAL = 0, 1, 2
+
+
+def plain(text, limit, lines=False):
+    """Text that is safe to put on a terminal: no control or direction characters."""
+    text = "".join(c if c.isprintable() else "\n" if c == "\n" and lines else " " for c in text[:limit * 2])
+    if not lines:
+        text = " ".join(text.split())
+    return text.strip()[:limit]
+
+
+class Store:
+    """The messages of this login, in files that only their owner can read."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        self.items, self.last = [], 0
+        try:
+            with open(f"{folder}/list.json", encoding="utf-8") as f:
+                saved = json.load(f)
+            self.items, self.last = saved["items"], saved["last"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def find(self, number):
+        return next((i for i in self.items if i["id"] == number), None)
+
+    def put(self, name, value):
+        target = f"{self.folder}/{name}"
+        with open(f"{target}.new", "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as f:
+            json.dump(value, f)
+        os.replace(f"{target}.new", target)
+
+    def save(self, quiet):
+        self.put("list.json", {"last": self.last, "items": self.items})
+        now = time.time()
+        unread = [i for i in self.items if not i["read"]]
+        showing = [i for i in unread if i["until"] == 0 or i["until"] > now]
+        if quiet:
+            showing = [i for i in showing if i["urgency"] == CRITICAL]
+        # An urgent message is not pushed out of the bar by an ordinary one.
+        top = max(showing, key=lambda i: (i["urgency"] == CRITICAL, i["time"]), default=None)
+        self.put("bar.json", {
+            "unread": len(unread), "kept": len(self.items),
+            "text": (f"{top['title']}: {top['body'].splitlines()[0]}" if top["body"] else top["title"]) if top else "",
+            "urgency": top["urgency"] if top else NORMAL, "until": top["until"] if top else 0})
+
+
+class Service:
+    def __init__(self, loop):
+        self.loop = loop
+        self.store = Store(f"{os.environ['XDG_RUNTIME_DIR']}/kilix-notices")
+        root = os.environ.get("GPU_TERMINAL_HOME") or os.path.expanduser("~/.local/gpu_terminal")
+        self.conf = f"{root}/kilix-os/notify.conf"
+        self.bus, self.timer = None, 0
+        self.rest()
+
+    def quiet(self):
+        try:
+            with open(self.conf, encoding="utf-8") as f:
+                return "QUIET=1" in f.read().split()
+        except OSError:
+            return False
+
+    def connected(self, bus, _name):
+        self.bus = bus
+        for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
+            bus.register_object(PATH, interface, self.call, None, None)
+
+    def rest(self):
+        """Exit when nothing has been asked for a while and no brief message is due to close."""
+        if self.timer:
+            GLib.source_remove(self.timer)
+        brief = [i["until"] - time.time() for i in self.store.items if i["brief"] and i["until"]]
+        self.timer = GLib.timeout_add(int(max([STAY, *brief]) * 1000) + 100, self.over)
+
+    def over(self):
+        self.timer = 0
+        for item in [i for i in self.store.items if i["brief"] and 0 < i["until"] <= time.time()]:
+            self.remove(item, EXPIRED)
+        self.store.save(self.quiet())
+        if any(i["brief"] and i["until"] for i in self.store.items):
+            self.rest()
+        else:
+            self.loop.quit()
+        return False
+
+    def signal(self, name, number, value):
+        kind = "(us)" if isinstance(value, str) else "(uu)"
+        self.bus.emit_signal(None, PATH, NAME, name, GLib.Variant(kind, (number, value)))
+
+    def remove(self, item, reason):
+        self.store.items.remove(item)
+        self.signal("NotificationClosed", item["id"], reason)
+
+    def notify(self, app, replaces, _icon, title, body, actions, hints, timeout):
+        store, now = self.store, time.time()
+        urgency = hints.get("urgency", NORMAL)
+        urgency = urgency if urgency in (LOW, NORMAL, CRITICAL) else NORMAL
+        if timeout == 0 or (timeout < 0 and urgency == CRITICAL):
+            until = 0       # in the bar until it has been read
+        else:
+            until = now + (min(30, max(3, timeout / 1000)) if timeout > 0 else 5 if urgency == LOW else 8)
+        old = store.find(replaces)
+        if old:
+            store.items.remove(old)
+        else:
+            store.last = store.last % 0xffffffff + 1
+        number = old["id"] if old else store.last
+        store.items.append({
+            "id": number, "time": now, "app": "Kilix" if app == "kitty" else plain(app, 60), "title": plain(title, 200) or plain(app, 60) or "Message",
+            "body": plain(body, 2000, lines=True), "urgency": urgency, "until": until, "read": False,
+            "brief": bool(hints.get("transient", False)),
+            "actions": [[plain(k, 100), plain(v, 60)] for k, v in zip(actions[:16:2], actions[1:16:2])]})
+        while len(store.items) > KEEP:
+            self.remove(store.items[0], EXPIRED)
+        return number
+
+    def call(self, _bus, _sender, _path, interface, method, args, invocation):
+        args, answer = args.unpack(), None
+        if method == "GetCapabilities":
+            answer = GLib.Variant("(as)", (["actions", "body", "persistence"],))
+        elif method == "GetServerInformation":
+            answer = GLib.Variant("(ssss)", ("kilix-os", "itsmygithubacct", "1", "1.2"))
+        else:
+            item = self.store.find(args[0]) if method in ("CloseNotification", "Invoke", "Dismiss") else None
+            if method == "Notify":
+                answer = GLib.Variant("(u)", (self.notify(*args),))
+            elif method == "MarkRead":
+                for each in self.store.items:
+                    each["read"] = True
+            elif method == "Clear":
+                for each in list(self.store.items):
+                    self.remove(each, DISMISSED)
+            elif item and method == "Invoke":
+                if args[1] in [key for key, _ in item["actions"]]:
+                    self.signal("ActionInvoked", item["id"], args[1])
+                self.remove(item, DISMISSED)
+            elif item:
+                self.remove(item, CLOSED if interface == NAME else DISMISSED)
+            self.store.save(self.quiet())
+        invocation.return_value(answer)
+        self.rest()
+
+
+def main():
+    loop = GLib.MainLoop()
+    service = Service(loop)
+    owner = Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, service.connected,
+                             None, lambda *_: loop.quit())
+    loop.run()
+    # A message that came in while this was stopping is still answered.
+    Gio.bus_unown_name(owner)
+    context, end = GLib.MainContext.default(), time.monotonic() + 0.2
+    while time.monotonic() < end:
+        if not context.iteration(False):
+            time.sleep(0.02)
+
+
+if __name__ == "__main__":
+    gi.require_version("Gio", "2.0")
+    sys.exit(main())

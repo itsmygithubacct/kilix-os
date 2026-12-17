@@ -1,8 +1,11 @@
 """Offline tests of the kilix-os command. No root, display or engine is needed."""
 import curses
+import datetime
+import json
 import os
 import pathlib
 import pwd
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(TOP / "cli"))
 HOME = tempfile.TemporaryDirectory()
 os.environ.update(GPU_TERMINAL_HOME=HOME.name, KILIX_OS_CONTENT="/nonexistent")
-from kilix_os import addons, config, power, sizer, system, ui  # noqa: E402
+from kilix_os import addons, config, notices, power, sizer, system, ui  # noqa: E402
 
 ME = pwd.getpwuid(os.getuid()).pw_name
 
@@ -95,7 +98,7 @@ class Idle(unittest.TestCase):
 class Pages(unittest.TestCase):
     def test_every_page_renders(self):
         for build in (config.rows, config.login_rows, config.user_rows, config.network_rows, config.region_rows,
-                      config.package_rows, config.addon_rows, addons.model_rows, power.rows, sizer.rows):
+                      config.package_rows, config.addon_rows, notices.rows, notices.settings_rows, addons.model_rows, power.rows, sizer.rows):
             with self.subTest(build.__name__):
                 rows = build()
                 self.assertTrue(rows)
@@ -143,6 +146,70 @@ class Ask(unittest.TestCase):
         self.assertEqual(self.ask(), (2, []))
         self.assertEqual(self.ask("--", "--yes", answer=0), (0, ["answer --yes"]))
         self.assertEqual(self.ask("--repl", answer=0, stdin="one\n\ntwo\nquit\nthree\n"), (0, ["answer one", "answer two"]))
+
+
+class Reminders(unittest.TestCase):
+    def test_requests(self):
+        now = datetime.datetime(2026, 1, 5, 17, 0)
+        for text, when, what in (
+                ("remind me in 10 minutes to stretch", "05 17:10", "stretch"),
+                ("Remind me to buy milk at 18:15.", "05 18:15", "buy milk"),
+                ("set an alarm for 7:30", "06 07:30", "Alarm"),
+                ("set a timer for 5 min", "05 17:05", "Time is up"),
+                ("remind me at 5pm to eat", "06 17:00", "eat")):
+            with self.subTest(text):
+                found = notices.parse(text, now)
+                self.assertEqual((f"{found[0]:%d %H:%M}", found[1]), (when, what))
+
+    def test_other_requests_are_left_alone(self):
+        for text in ("what time is it", "set the volume to 30", "remind me", "set an alarm for 25:00",
+                     "set a timer for 10", "remind me at 13pm to eat"):
+            self.assertIsNone(notices.parse(text), text)
+
+
+def has_gi():
+    return subprocess.run(["/usr/bin/python3", "-Ic", "import gi"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(has_gi() and shutil.which("dbus-run-session") and shutil.which("gdbus"), "needs gi and D-Bus")
+class Service(unittest.TestCase):
+    """The real service on a private bus."""
+
+    def on_bus(self, script):
+        with tempfile.TemporaryDirectory() as tmp:
+            call = ("call() { m=$1; shift; gdbus call --session -d org.freedesktop.Notifications "
+                    "-o /org/freedesktop/Notifications -m $m -- \"$@\"; }\n"
+                    "N=org.freedesktop.Notifications; K=io.github.itsmygithubacct.KilixOS.Notices\n"
+                    f"'{TOP}/cli/kilix-os-notify-service' & service=$!\n"
+                    "gdbus wait --session --timeout 5 $N\n"
+                    'send() { call $N.Notify "$1" "$2" "" "$3" "$4" "$5" "$6" "$7"; }\n')
+            done = subprocess.run(["dbus-run-session", "--", "bash", "-c", call + script], text=True, capture_output=True,
+                                  timeout=30, env={**os.environ, "XDG_RUNTIME_DIR": tmp, "GPU_TERMINAL_HOME": tmp})
+            read = [json.loads(pathlib.Path(tmp, "kilix-notices", n).read_text()) for n in ("bar.json", "list.json")]
+            self.assertEqual(pathlib.Path(tmp, "kilix-notices").stat().st_mode & 0o777, 0o700)
+            return done, *read
+
+    def test_messages(self):
+        done, bar, kept = self.on_bus(
+            "send app 0 $'One\\e[31m\\nline' $'first\\nsecond' '[]' '{}' 5000\n"
+            "send app 0 Urgent '' '[]' \"{'urgency': <byte 2>}\" -1\n"
+            "send app 0 Later '' '[]' '{}' -1\n")
+        self.assertIn("(uint32 3,)", done.stdout, done.stderr)
+        self.assertEqual((bar["text"], bar["urgency"], bar["until"], bar["unread"]), ("Urgent", 2, 0, 3))
+        self.assertEqual(kept["items"][0]["title"], "One [31m line")
+        self.assertEqual(kept["items"][0]["body"], "first\nsecond")
+
+    def test_replace_read_invoke_and_exit(self):
+        done, bar, kept = self.on_bus(
+            "gdbus monitor --session -d $N > $XDG_RUNTIME_DIR/signals & watch=$!; sleep 0.5\n"
+            "send app 0 A '' \"['default', 'Open']\" '{}' -1; send app 1 B '' \"['default', 'Open']\" '{}' -1\n"
+            "send app 0 C '' '[]' '{}' -1; call $K.MarkRead; call $K.Invoke 1 nonsense; send app 0 D '' \"['default', '']\" '{}' -1\n"
+            "call $K.Invoke 3 default; sleep 0.3; cat $XDG_RUNTIME_DIR/signals; kill $watch; wait $service; echo exit=$?\n")
+        self.assertEqual([i["title"] for i in kept["items"]], ["C"])
+        self.assertEqual((bar["unread"], bar["kept"], bar["text"]), (0, 1, ""))
+        self.assertIn("ActionInvoked (uint32 3, 'default')", done.stdout, done.stderr)
+        self.assertNotIn("nonsense", done.stdout)
+        self.assertIn("exit=0", done.stdout)
 
 
 class FakeWindow:

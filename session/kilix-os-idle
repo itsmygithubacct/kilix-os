@@ -27,6 +27,17 @@ on_ac() {
     return 0    # no mains supply listed: a desktop machine
 }
 
+# cage takes the session as over when the last copy of a pipe it handed down is
+# closed, so what outlives the start must not hold on to inherited files.
+let_go() {
+    for fd in /proc/self/fd/*; do
+        fd=${fd##*/}
+        [ "$fd" -le 2 ] || eval "exec $fd>&-"
+    done
+}
+alive() { state=$(cut -d' ' -f3 "/proc/$1/stat" 2> /dev/null) && [ "$state" != Z ]; }
+notify() { "$lib/kilix-os" notify "$@"; }
+
 case "${1:-watch}" in
     lock)
         # A second lock on top of the first would ask for the password twice.
@@ -36,16 +47,53 @@ case "${1:-watch}" in
         [ "$now" != "${2:-}" ] || exec systemctl suspend ;;
     guard)
         # Keep a watcher running for as long as the session's process lives.
-        # cage takes the session as over when the last copy of a pipe it handed
-        # down is closed, so this must not hold on to inherited files.
-        for fd in /proc/self/fd/*; do
-            fd=${fd##*/}
-            [ "$fd" -le 2 ] || eval "exec $fd>&-"
-        done
-        alive() { state=$(cut -d' ' -f3 "/proc/$1/stat" 2> /dev/null) && [ "$state" != Z ]; }
+        let_go
         while alive "$2"; do
             "$0" watch
             sleep 1
+        done ;;
+    alerts)
+        # Low battery and lost Wi-Fi, for as long as the session's process lives.
+        let_go
+        sys=${KILIX_OS_SYS:-/sys/class} warned=100 down=0 was_up=0
+        while alive "$2"; do
+            BATTERY=15 WIFI=1
+            if [ -r "${conf%/*}/notify.conf" ]; then
+                while IFS='=' read -r name value; do
+                    case "$value" in ''|*[!0-9]*) continue ;; esac
+                    case "$name" in BATTERY) BATTERY=$value ;; WIFI) WIFI=$value ;; esac
+                done < "${conf%/*}/notify.conf"
+            fi
+            for supply in "$sys"/power_supply/*; do
+                kind='' scope='' state='' level=''
+                { read -r kind < "$supply/type"; read -r state < "$supply/status"
+                  read -r level < "$supply/capacity"; } 2> /dev/null
+                [ ! -r "$supply/scope" ] || read -r scope < "$supply/scope"
+                if [ "$kind" != Battery ] || [ "$scope" = Device ] || [ -z "$level" ]; then continue; fi
+                # "warned" is the level of the last warning, so each comes once.
+                if [ "$state" != Discharging ]; then warned=100
+                elif [ "$BATTERY" = 0 ]; then :
+                elif [ "$level" -le 5 ] && [ "$warned" -gt 5 ]; then
+                    warned=5; notify --urgent "Battery almost empty" "$level% left. Plug in now."
+                elif [ "$level" -le "$BATTERY" ] && [ "$warned" = 100 ]; then
+                    warned=$level; notify "Low battery" "$level% left"
+                fi
+                break
+            done
+            for card in "$sys"/net/*/wireless; do
+                [ -e "$card" ] || break
+                read -r state < "${card%/wireless}/operstate"
+                if [ "$state" = up ]; then
+                    [ "$down" -lt 2 ] || [ "$WIFI" = 0 ] || notify --low "Wi-Fi is back"
+                    was_up=1 down=0
+                elif [ "$was_up" = 1 ]; then
+                    # Twice in a row: a short gap, as after sleep, is not worth a message.
+                    down=$((down + 1))
+                    [ "$down" != 2 ] || [ "$WIFI" = 0 ] || notify "Wi-Fi disconnected" "Click the Wi-Fi symbol twice to join a network."
+                fi
+                break
+            done
+            sleep "${KILIX_OS_ALERT_SECONDS:-20}"
         done ;;
     watch)
         set -- -w lock "$lib/kilix-os-idle lock"

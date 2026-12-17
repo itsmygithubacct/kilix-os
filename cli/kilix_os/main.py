@@ -3,10 +3,11 @@ import argparse
 import os
 import sys
 
-from . import addons, ask, config, power, sizer, system, ui
+from . import addons, ask, config, notices, power, sizer, system, ui
 
 PAGES = {"config": ("kilix-os settings", config.rows, "login, users, network, packages, add-ons and models"),
          "power-management": ("Power management", power.rows, "lid, power button, lock, sleep and Wi-Fi power"),
+         "notifications": ("Notifications", notices.rows, "messages from programs, newest first"),
          "size": ("Model sizer", sizer.rows, "what this machine can run")}
 
 
@@ -22,11 +23,17 @@ def main(argv):
     sub.add_parser("ask", help="ask a question or make a plain request; also: kilix ask")
     sub.add_parser("check", help="report what is missing")
     sub.add_parser("version", help="print the version")
+    sub.add_parser("notify", help="show a notification: kilix notify TITLE [TEXT]")
+    sub.add_parser("remind", help="set or list reminders: kilix remind in 10 minutes to stretch")
     # Their words are a request, so argparse must not read options out of them.
     if argv[:1] == ["ask"]:
         return ask.main(argv[1:])
     if argv[:1] == ["weather"]:
         return ask.weather(argv[1:])
+    if argv[:1] == ["notify"]:
+        return notices.notify_command(argv[1:])
+    if argv[:1] == ["remind"]:
+        return notices.remind_command(argv[1:])
     a = p.parse_args(argv)
 
     if a.verb is None:
@@ -54,5 +61,8 @@ def main(argv):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("kilix-os: this needs a terminal. Use --print for plain text.", file=sys.stderr)
         return 1
-    ui.start(title, rows)
+    if a.page == "notifications":
+        notices.show()
+    else:
+        ui.start(title, rows)
     return 0

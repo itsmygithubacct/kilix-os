@@ -9,6 +9,9 @@ usage: kilix COMMAND
 
   ask [REQUEST]   ask a question or make a plain request: kilix ask "show memory"
   weather CITY    the weather now
+  notifications   messages from programs, newest first
+  notify TITLE [TEXT]   show a message in the top bar
+  remind WHEN     kilix remind in 10 minutes to stretch; alone, lists them
   settings        the kilix-os settings screens
   volume          the sound mixer; or: kilix volume get, set 30, mute, unmute
   stt, tts        dictation and reading aloud: kilix stt --help
@@ -39,8 +42,7 @@ remote() {
 command=${1:-help}
 [ $# = 0 ] || shift
 case "$command" in
-    ask) exec "$lib/kilix-os" ask "$@" ;;
-    weather) exec "$lib/kilix-os" weather "$@" ;;
+    ask|weather|notify|remind|notifications) exec "$lib/kilix-os" "$command" "$@" ;;
     @) remote "$@" ;;
     # The status bar adds which widget was clicked; there is one set of screens.
     settings) exec "$lib/kilix-os" config ;;

@@ -126,6 +126,37 @@ volume() { PATH="$tmp/fake:$PATH" cli/kilix-os-volume "$@"; }
 [ "$(volume set 40)" = "set-sink-volume @DEFAULT_SINK@ 40%" ] || fail "volume set"
 ! volume set 900 2> /dev/null || fail "volume above 150"
 
+# Notifications: the bus entry is there only when wanted, and belongs to this session.
+mkdir -p "$tmp/run/dbus-1/services"
+entry="$tmp/run/dbus-1/services/org.freedesktop.Notifications.service"
+export KILIX_OS_NOTIFY="$PWD/cli/kilix-os-notify-service"
+notify_session() {
+    env -i PATH="$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" KILIX_OS_CONF_DIR="$1" KILIX_OS_ENGINE="$tmp/engine" \
+        KILIX_OS_BROKER="$tmp/broker" KILIX_OS_NOTIFY="$KILIX_OS_NOTIFY" KILIX_OS_IDLE=/nonexistent session/kilix-os-session > "$tmp/out"
+}
+notify_session "$PWD/config"
+grep -qx "Exec=$KILIX_OS_NOTIFY" "$entry" || fail "notification service not offered"
+sed -i 's/^KILIX_CHROME_NOTICES=1/KILIX_CHROME_NOTICES=0/' "$tmp/conf/chrome.conf"
+notify_session "$tmp/conf"
+[ ! -e "$entry" ] || fail "notification service offered while off"
+
+# Battery and Wi-Fi messages, each once.
+mkdir -p "$tmp/sys/power_supply/BAT0" "$tmp/sys/net/wlan0/wireless" "$tmp/alib"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$tmp/sent" > "$tmp/alib/kilix-os"; chmod +x "$tmp/alib/kilix-os"
+put() { echo "$2" > "$tmp/sys/$1"; }
+put power_supply/BAT0/type Battery; put power_supply/BAT0/status Discharging; put power_supply/BAT0/capacity 40
+put net/wlan0/operstate up
+sleep 6 & keep=$!
+GPU_TERMINAL_HOME="$tmp/none" KILIX_OS_LIB="$tmp/alib" KILIX_OS_SYS="$tmp/sys" KILIX_OS_ALERT_SECONDS=0.2 \
+    session/kilix-os-idle alerts "$keep" > /dev/null 2>&1 &
+sleep 0.6; put power_supply/BAT0/capacity 14; sleep 0.8; put power_supply/BAT0/capacity 4; put net/wlan0/operstate down
+sleep 1.2; put net/wlan0/operstate up; sleep 0.6
+cut -d' ' -f2- "$tmp/sent" > "$tmp/out"
+[ "$(wc -l < "$tmp/out")" = 4 ] || { cat "$tmp/out"; fail "wrong number of warnings"; }
+has "Low battery 14% left"; has "--urgent Battery almost empty 4% left. Plug in now."; has "--low Wi-Fi is back"
+kill "$keep"; sleep 0.6
+! pgrep -f "kilix-os-idle alerts $keep\$" > /dev/null || fail "the watcher outlived the session"
+
 # A missing engine is a clear error, not a blank screen.
 rc=0
 KILIX_OS_ENGINE="$tmp/none" session/kilix-os-session 2> "$tmp/err" || rc=$?
