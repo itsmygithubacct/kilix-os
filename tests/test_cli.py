@@ -112,6 +112,39 @@ class Pages(unittest.TestCase):
             self.assertIn("no password", power.lock_problem())
 
 
+class Ask(unittest.TestCase):
+    """Which program gets a request, with stand-ins that record it."""
+
+    def ask(self, *args, answer=3, needle=0, stdin=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp, "log")
+            log.touch()
+            for name, status in (("answer", answer), ("needle", needle)):
+                program = pathlib.Path(tmp, name)
+                program.write_text(f'#!/bin/sh\necho "{name} $*" >> {log}\nexit {status}\n')
+                program.chmod(0o755)
+            done = subprocess.run([sys.executable, TOP / "cli/kilix-os", "ask", *args], text=True, capture_output=True,
+                                  input=stdin, env={**os.environ, "KILIX_OS_ANSWERS": tmp,
+                                                    "KILIX_OS_NEEDLE": f"{tmp}/needle"})
+            return done.returncode, log.read_text().splitlines()
+
+    def test_a_direct_answer_ends_it(self):
+        self.assertEqual(self.ask("what", "time", "is", "it?", answer=0), (0, ["answer what time is it?"]))
+        self.assertEqual(self.ask("set the volume to 900", answer=1)[0], 1)
+
+    def test_other_requests_go_to_needle_with_a_question(self):
+        self.assertEqual(self.ask("split right"), (0, [
+            "answer split right", "needle ask --interactive --commands-backend grammar -- split right"]))
+        self.assertIn("--yes", self.ask("--yes", "split right")[1][1])
+        self.assertEqual(self.ask("x", needle=3)[0], 1)
+
+    def test_options(self):
+        self.assertEqual(self.ask("--bogus"), (2, []))
+        self.assertEqual(self.ask(), (2, []))
+        self.assertEqual(self.ask("--", "--yes", answer=0), (0, ["answer --yes"]))
+        self.assertEqual(self.ask("--repl", answer=0, stdin="one\n\ntwo\nquit\nthree\n"), (0, ["answer one", "answer two"]))
+
+
 class FakeWindow:
     """Feeds keys to a Screen and remembers what was drawn."""
 

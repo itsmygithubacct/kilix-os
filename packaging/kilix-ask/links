@@ -1,0 +1,3 @@
+usr/lib/kilix/engine/lib/kitty usr/lib/kilix-ask/src
+etc/kilix-os/kilix.conf usr/lib/kilix-ask/config/kitty.conf
+usr/share/kilix-content/src usr/lib/kilix-ask/third_party/kilix-content/src

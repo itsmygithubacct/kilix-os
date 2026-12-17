@@ -8,10 +8,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"; }; }
 
 python3 -B tests/test_cli.py
-for f in install.sh session/kilix-os-session session/kilix-remote tests/run.sh; do sh -n "$f"; done
+for f in install.sh session/kilix-os-session cli/kilix cli/kilix-os-volume tests/run.sh; do sh -n "$f"; done
 for f in session/kilix-os-idle packaging/build.sh packaging/build-inside.sh; do bash -n "$f"; done
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -x install.sh session/* tests/run.sh packaging/*.sh
+    shellcheck -x install.sh cli/kilix cli/kilix-os-volume session/* tests/run.sh packaging/*.sh
 fi
 
 # A stand-in engine that prints its arguments and the environment it was given.
@@ -94,6 +94,38 @@ timeout 5 cat "$tmp/pipe" > /dev/null || fail "idle watcher holds inherited file
 sleep 4
 ! pgrep -f "kilix-os-idle guard $(cat "$tmp/parent")\$" > /dev/null || fail "idle watcher outlived the session"
 
+# The small kilix command, with stand-ins for the programs it starts.
+mkdir -p "$tmp/lib"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$0" "$@"\n' | tee "$tmp/lib/kilix-os" > "$tmp/kitten"; chmod +x "$tmp/lib/kilix-os" "$tmp/kitten"
+small() { env -u KITTY_LISTEN_ON KILIX_OS_LIB="$tmp/lib" KILIX_OS_KITTEN="$tmp/kitten" cli/kilix "$@"; }
+[ "$(small ask --yes show memory)" = "$tmp/lib/kilix-os ask --yes show memory" ] || fail "kilix ask"
+[ "$(small settings --widget network)" = "$tmp/lib/kilix-os config" ] || fail "kilix settings"
+[ "$(small app install kilix-todo)" = "$tmp/lib/kilix-os addon kilix-todo" ] || fail "kilix app install"
+small | grep -q '^usage: kilix' || fail "kilix without a command must show its help"
+rc=0; small @ ls > /dev/null 2> "$tmp/err" || rc=$?
+[ "$rc:$(grep -c 'kilix-os config' "$tmp/err")" = 1:1 ] || fail "remote control that is off must say so"
+[ "$(KILIX_OS_KITTEN="$tmp/kitten" KITTY_LISTEN_ON=unix:x cli/kilix @ ls --self)" = "$tmp/kitten @ ls --self" ] || fail "kilix @"
+rc=0; small pdf-view x 2> "$tmp/err" || rc=$?
+[ "$rc:$(grep -c 'full Kilix' "$tmp/err")" = 2:1 ] || fail "unknown kilix command"
+
+cat > "$tmp/fake/pactl" <<'SH'
+#!/bin/sh
+case "$1" in
+    get-sink-volume) echo "Volume: front-left: 19661 /  30% / -31.37 dB,   front-right: 19661 /  30% / -31.37 dB" ;;
+    get-sink-mute) echo "Mute: yes" ;;
+    get-default-sink) echo b ;;
+    list) printf 'Sink #1\n\tName: a\n\tDescription: A\nSink #2\n\tName: b\n\tDescription: The B\n' ;;
+    *) echo "$@" ;;
+esac
+SH
+chmod +x "$tmp/fake/pactl"
+volume() { PATH="$tmp/fake:$PATH" cli/kilix-os-volume "$@"; }
+[ "$(volume get)" = "30% muted" ] || fail "volume get"
+[ "$(volume sinks)" = "* 30% muted  The B  b" ] || fail "volume sinks"
+[ "$(volume set 40)" = "set-sink-volume @DEFAULT_SINK@ 40%" ] || fail "volume set"
+! volume set 900 2> /dev/null || fail "volume above 150"
+
 # A missing engine is a clear error, not a blank screen.
 rc=0
 KILIX_OS_ENGINE="$tmp/none" session/kilix-os-session 2> "$tmp/err" || rc=$?
@@ -105,6 +137,7 @@ DESTDIR="$tmp/root" ./install.sh install > /dev/null
 [ -s "$tmp/root/usr/share/plymouth/themes/kilix-os/kilix-os.script" ] || fail "theme not installed"
 cmp -s assets/widgets.ksym "$tmp/root/usr/share/kilix-os/widgets.ksym" || fail "symbols not installed"
 [ "$("$tmp/root/usr/bin/kilix-os" version)" != "" ] || fail "command does not start"
+"$tmp/root/usr/bin/kilix" help > /dev/null || fail "kilix does not start"
 [ -x "$tmp/root/usr/lib/kilix-os/kilix-os-setup" ] || fail "setup copy missing"
 echo '# mine' >> "$tmp/root/etc/kilix-os/kilix.conf"
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
@@ -118,6 +151,12 @@ DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
 [ ! -e "$tmp/root/usr/lib/systemd/system/kilix-os@.service" ] || fail "unit left behind"
 [ ! -e "$tmp/root/usr/lib/kilix-os" ] || fail "command files left behind"
 [ ! -L "$tmp/root/usr/bin/kilix-os" ] || fail "command link left behind"
+[ ! -L "$tmp/root/usr/bin/kilix" ] || fail "kilix command left behind"
+# A full Kilix command is neither replaced nor removed.
+echo full > "$tmp/root/usr/bin/kilix"
+DESTDIR="$tmp/root" ./install.sh install > /dev/null
+DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
+[ "$(cat "$tmp/root/usr/bin/kilix")" = full ] || fail "full kilix command was touched"
 [ ! -e "$tmp/root/usr/share/plymouth/themes/kilix-os" ] || fail "theme left behind"
 [ -e "$tmp/root/etc/kilix-os/kilix.conf" ] || fail "uninstall removed settings"
 

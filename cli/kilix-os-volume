@@ -1,0 +1,31 @@
+#!/bin/sh
+# Read or set the volume of the default output, for `kilix ask` and `kilix volume`.
+#   get | set PERCENT | mute | unmute | sinks (the default output only)
+set -eu
+LC_ALL=C; export LC_ALL
+sink=@DEFAULT_SINK@
+command -v pactl > /dev/null || { echo "the volume needs the package pulseaudio-utils" >&2; exit 1; }
+case "${1:-}" in
+    get)
+        level=$(pactl get-sink-volume "$sink" | grep -o '[0-9]*%' | head -n 1)
+        [ -n "$level" ] || { echo "no sound output" >&2; exit 1; }
+        case "$(pactl get-sink-mute "$sink")" in
+            *yes) echo "$level muted" ;;
+            *) echo "$level" ;;
+        esac ;;
+    set)
+        case "${2:-}" in
+            ''|*[!0-9]*|????*) echo "usage: set PERCENT, 0 to 150" >&2; exit 2 ;;
+        esac
+        [ "$2" -le 150 ] || { echo "the volume goes from 0 to 150" >&2; exit 2; }
+        pactl set-sink-volume "$sink" "$2%" ;;
+    mute) pactl set-sink-mute "$sink" 1 ;;
+    unmute) pactl set-sink-mute "$sink" 0 ;;
+    sinks)
+        name=$(pactl get-default-sink)
+        label=$(pactl list sinks | NAME="$name" awk '
+            $1 == "Name:" { found = $2 == ENVIRON["NAME"] }
+            found && $1 == "Description:" { sub(/^[ \t]*Description: /, ""); print; exit }')
+        echo "* $("$0" get)  ${label:-$name}  $name" ;;
+    *) echo "usage: get | set PERCENT | mute | unmute | sinks" >&2; exit 2 ;;
+esac

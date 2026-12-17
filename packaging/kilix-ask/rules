@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+# The readers expect the directory layout of a Kilix checkout.
+
+D := debian/kilix-ask/usr/lib/kilix-ask
+
+%:
+	dh $@
+
+override_dh_auto_build:
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -d $(D)
+	cp -r config VERSION $(D)/
+	install -Dm 0644 third_party/kilix-telemetry/src/kilix_telemetry/sensors.py \
+		$(D)/third_party/kilix-telemetry/src/kilix_telemetry/sensors.py
+	install -m 0755 answer $(D)/answer

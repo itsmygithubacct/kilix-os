@@ -20,6 +20,8 @@ KILIX = [("/usr/lib/kilix/engine/bin/kitty", "kilix-engine", "the terminal"),
          ("/usr/bin/kilix-volume", "kilix-volume", "volume mixer"),
          ("/usr/bin/kilix-voiced", "kilix-dictation", "dictation and reading aloud"),
          ("/usr/bin/tb", "tmux-cli", "the tb command"),
+         ("/usr/lib/kilix-ask/answer", "kilix-ask", "kilix ask: direct answers"),
+         ("/usr/share/kilix-needle/kilix-needle", "kilix-needle", "kilix ask: plans and actions"),
          ("/usr/share/kilix-content", "kilix-content", "add-ons"),
          ("/usr/bin/plebian-model-sizer", "plebian-model-sizer", "the model sizer")]
 ROOT_WARNING = ["Together, automatic login and sudo without a password give full control of this",
@@ -190,7 +192,7 @@ def addon_rows():
             open(REMOTE, "w").close()
         screen.status = "Saved. It applies at the next login or restart."
     return addons.rows() + [Row(""), Row("Let Ask control Kilix panes", "on" if remote_on() else "off", toggle,
-                                         "Off by default. Ask can still find files and show system state.")]
+                                         "Off by default. kilix ask can still answer questions and find files.")]
 
 
 def rows():

@@ -10,7 +10,7 @@ from .ui import Row
 CONTENT = os.environ.get("KILIX_OS_CONTENT", "/usr/share/kilix-content/src")
 DATA_HOME = os.environ.get("KILIX_DATA_HOME") or f"{system.HOME}/kilix/data"
 ROOT = f"{DATA_HOME}/desktop-apps"
-SHIM = f"{system.LIB}/kilix-remote"
+SHIM = f"{system.LIB}/kilix"
 
 
 @dataclass(frozen=True)
@@ -27,14 +27,13 @@ class Model:
     label: str
     bytes: int
     parameters: int
-    needs: str                  # the add-on that runs it, or "" when built in
+    needs: str                  # the program that installs it, or "" when built in
     install: tuple = ()         # arguments to that add-on's command
     note: str = ""
 
 
 # Each of these installs and starts on a kilix-os machine without full Kilix.
 ADDONS = (
-    Addon("kilix-needle", "Kilix Ask", "plain requests for panes, files and system state", "kilix-os ask"),
     Addon("kilix-help-llm", "Kilix Help", "search the Kilix documentation offline", "kilix-help-llm lookup"),
     Addon("kilix-todo", "Todo", "a task list", "kilix-todo"),
     Addon("kilix-find", "Find", "search saved sources", "kilix-find"),
@@ -49,7 +48,7 @@ ADDONS = (
 # sessions and open Kilix apps, which needs the full `kilix` command.
 MODELS = (
     Model("small-en-us", "Vosk small: dictation", 41_205_931, 0, ""),
-    Model("needle2", "Needle 2: looser wording in Ask", 14_888_896, 45_000_000, "kilix-needle", ("install",),
+    Model("needle2", "Needle 2: looser wording in Ask", 14_888_896, 45_000_000, "/usr/share/kilix-needle/kilix-needle", ("install",),
           note="You read its license and type an agreement before it downloads."),
 )
 
@@ -178,25 +177,13 @@ def model_rows():
             if ready:
                 screen.show(model.label, ["Installed."])
                 return
-            program = path_of(model.needs)
-            if not program:
-                screen.show(model.label, ["Install its program first: Add-ons, "
-                                          + next(a.label for a in ADDONS if a.id == model.needs) + "."])
+            if not os.access(model.needs, os.X_OK):
+                screen.show(model.label, ["The kilix-needle package is missing. It is in the kilix-os release."])
                 return
             if verdict != "fits" and not screen.confirm(model.label, [
                     f"The model sizer says: {verdict}. It estimates {system.size(need)} of memory.",
                     "It may run very slowly, or push other programs out of memory."], "Install it anyway"):
                 return
-            screen.run([program, *model.install], done="", env=environment())
+            screen.run([model.needs, *model.install], done="", env=environment())
         return Row(model.label, state, act, model.note)
     return [one(m) for m in MODELS] + [Row(""), Row("The model sizer lists larger models and whether they would fit here.")]
-
-
-def ask(words):
-    """kilix-os ask: run Kilix Ask with what it expects from a full Kilix."""
-    program = path_of("kilix-needle")
-    if not program:
-        print("Kilix Ask is not installed. Add it with: kilix-os addon kilix-needle", file=sys.stderr)
-        return 1
-    os.execve(program, [program, "ask", "--commands-backend", "grammar", "--interactive", "--", *words],
-              environment())

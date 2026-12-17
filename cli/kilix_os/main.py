@@ -3,7 +3,7 @@ import argparse
 import os
 import sys
 
-from . import addons, config, power, sizer, system, ui
+from . import addons, ask, config, power, sizer, system, ui
 
 PAGES = {"config": ("kilix-os settings", config.rows, "login, users, network, packages, add-ons and models"),
          "power-management": ("Power management", power.rows, "lid, power button, lock, sleep and Wi-Fi power"),
@@ -19,9 +19,14 @@ def main(argv):
         s.set_defaults(page=name)
     sub.add_parser("lock", help="lock the screen now")
     sub.add_parser("addon", help="install one add-on").add_argument("id")
-    sub.add_parser("ask", help="make a plain request, with Kilix Ask").add_argument("words", nargs="*")
+    sub.add_parser("ask", help="ask a question or make a plain request; also: kilix ask")
     sub.add_parser("check", help="report what is missing")
     sub.add_parser("version", help="print the version")
+    # Their words are a request, so argparse must not read options out of them.
+    if argv[:1] == ["ask"]:
+        return ask.main(argv[1:])
+    if argv[:1] == ["weather"]:
+        return ask.weather(argv[1:])
     a = p.parse_args(argv)
 
     if a.verb is None:
@@ -39,8 +44,6 @@ def main(argv):
         return 1 if problem else 0
     if a.verb == "addon":
         return addons.install_command(a.id)
-    if a.verb == "ask":
-        return addons.ask(a.words)
     title, rows, _ = PAGES[a.page]
     if a.print or (a.page == "size" and not sys.stdout.isatty()):
         print(ui.text_page(title, rows()))

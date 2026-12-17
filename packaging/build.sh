@@ -12,6 +12,7 @@ out=$(cd "$1" && pwd)
 image=kilix-os-packaging
 docker build -q -t "$image" "$here" >/dev/null
 docker run --rm -v "$here:/packaging:ro" -v "$out:/out" "$image" bash -c '
+    set -e
     runuser -u builder -- bash /packaging/build-inside.sh
     cp /srv/build/release/* /out/
     chown -R "$1" /out' _ "$(id -u):$(id -g)"

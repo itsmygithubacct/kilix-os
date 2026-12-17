@@ -14,6 +14,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 dest=${DESTDIR:-}
 unit=kilix-os@
+kilix_link=../lib/kilix-os/kilix
 theme=/usr/share/plymouth/themes/kilix-os
 grub_part=/etc/default/grub.d/kilix-os.cfg
 
@@ -63,6 +64,8 @@ check() {
     optional kilix-volume kilix-volume "volume widget"
     optional pactl pulseaudio-utils "sound"
     optional kilix-voiced kilix-dictation "dictation and reading aloud"
+    if [ -x /usr/lib/kilix-ask/answer ] && [ -x /usr/share/kilix-needle/kilix-needle ]; then echo "ok       kilix ask"
+    else echo "warning  kilix ask needs the packages kilix-ask and kilix-needle"; fi
     if [ -d /usr/share/kilix-content ]; then echo "ok       add-ons"
     else echo "warning  add-ons need the package kilix-content"; fi
     if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"
@@ -75,12 +78,19 @@ install_files() {
     install -d "$dest/usr/lib/kilix-os" "$dest/etc/kilix-os" \
         "$dest/etc/pam.d" "$dest/usr/lib/systemd/system" "$dest$theme" \
         "$dest/usr/share/kilix-os" "$dest/usr/bin" "$dest/usr/lib/kilix-os/kilix_os"
-    install -m 0755 "$here/cli/kilix-os" "$here/cli/kilix-os-admin" \
-        "$here/session/kilix-os-idle" "$here/session/kilix-remote" "$dest/usr/lib/kilix-os/"
+    install -m 0755 "$here/cli/kilix-os" "$here/cli/kilix-os-admin" "$here/cli/kilix-os-volume" \
+        "$here/cli/kilix" "$here/session/kilix-os-idle" "$dest/usr/lib/kilix-os/"
     install -m 0644 "$here"/cli/kilix_os/*.py "$dest/usr/lib/kilix-os/kilix_os/"
     # The kilix-os command uses this copy for autologin and the boot picture.
     install -m 0755 "$here/install.sh" "$dest/usr/lib/kilix-os/kilix-os-setup"
     ln -sf ../lib/kilix-os/kilix-os "$dest/usr/bin/kilix-os"
+    # Full Kilix has a command of the same name; leave that one alone.
+    if [ ! -e "$dest/usr/bin/kilix" ] || [ "$(readlink "$dest/usr/bin/kilix")" = "$kilix_link" ]; then
+        ln -sf "$kilix_link" "$dest/usr/bin/kilix"
+    else
+        echo "kept the other kilix command in $dest/usr/bin"
+    fi
+    rm -f "$dest/usr/lib/kilix-os/kilix-remote"
     install -m 0644 "$here/VERSION" "$dest/usr/share/kilix-os/"
     install -m 0644 "$here/assets/widgets.ksym" "$dest/usr/share/kilix-os/"
     install -m 0755 "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
@@ -169,6 +179,7 @@ uninstall_files() {
     need_root
     disable_all
     if [ -z "$dest" ] && [ -e "$grub_part" ]; then set_splash off; fi
+    [ "$(readlink "$dest/usr/bin/kilix")" != "$kilix_link" ] || rm -f "$dest/usr/bin/kilix"
     rm -f "$dest/usr/bin/kilix-os" \
         "$dest/usr/lib/systemd/system/kilix-os@.service" "$dest/etc/pam.d/kilix-os"
     for file in /etc/systemd/logind.conf.d/50-kilix-os.conf \

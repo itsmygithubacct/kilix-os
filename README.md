@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.3.0. There is no installer image: kilix-os is
+**Status:** 0.5.0. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -24,6 +24,7 @@ a small set of files added to an existing Debian 13 system.
 - Includes [tmux](https://github.com/tmux/tmux), its command-line helper `tb`
   and `nmtui` for joining networks.
 - Has its own settings screens: `kilix-os config` and `kilix-os power-management`.
+- Answers plain questions and requests with `kilix ask`.
 - Locks the screen on request, when idle, or before sleep.
 - Takes dictation and reads the screen aloud, offline. Neither stays in memory
   between uses.
@@ -48,7 +49,7 @@ system. kilix-os shares its terminal and leaves out the rest.
 
 You need Debian 13 on AMD64 and a working display driver with OpenGL 3.3.
 
-Download the seven `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
+Download the nine `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
 directory, then check and install them there:
 
 ```sh
@@ -64,7 +65,8 @@ tmux, `tb` (the `tmux-cli` package, from
 NetworkManager), the screen locker (`physlock` and `swayidle`) and the model
 sizer are required: `enable` refuses to continue without them.
 `kilix-volume`, `kilix-dictation` and the sound packages are only needed for
-their widgets, and `kilix-content` for add-ons. If you use PipeWire, keep it and leave out `pulseaudio`.
+their widgets. `kilix-ask`, `kilix-needle` and `kilix-content` are for `kilix ask`
+and add-ons. If you use PipeWire, keep it and leave out `pulseaudio`.
 
 NetworkManager does not take over a connection that is already set up in
 `/etc/network/interfaces`; move it yourself for `nmtui` and the Wi-Fi widget to
@@ -78,7 +80,7 @@ sudo ./install.sh install       # copies files; does not change how you log in
 sudo ./install.sh enable USER   # log USER in from the next boot
 ```
 
-**Updates:** Debian's own updates do not cover these seven packages, because there
+**Updates:** Debian's own updates do not cover these nine packages, because there
 is no apt repository for them yet. Watch the Releases page, and install newer
 packages the same way.
 
@@ -112,7 +114,6 @@ without a password.
 | `kilix-os size` | memory, processor and storage, and which models would fit |
 | `kilix-os lock` | lock the screen now, also on `Ctrl+Alt+L` |
 | `kilix-os addon ID` | install one add-on |
-| `kilix-os ask "show memory"` | a plain request, once the Kilix Ask add-on is installed |
 | `kilix-os check` | report what is missing |
 
 The screens run as you. A change to the whole machine goes through `sudo` and
@@ -125,17 +126,39 @@ follows Debian's default and puts the machine to sleep.
 
 **Add-ons** come from the pinned
 [Kilix catalog](https://github.com/itsmygithubacct/kilix-content) and are
-installed for your user only: Kilix Ask, Help, a todo list, search, graphs, a PDF
+installed for your user only: Help, a todo list, search, graphs, a PDF
 viewer, scheduled tasks, and a few small tools. They need `git` and `make`, which
-the screen offers to install. Kilix Ask finds files and shows system state. It can
-also open and close panes if you allow it under Add-ons; that lets any program
-running as you control Kilix, so it is off by default. Starting coding sessions
-and opening Kilix apps from Ask needs full Kilix.
+the screen offers to install.
 
 **Models:** dictation is included, and Needle 2 can be added to let Ask understand
 looser wording. The [Plebian model sizer](https://github.com/itsmygithubacct/kilix-system-monitor)
 also lists larger models to show what the machine could run. kilix-os does not
 install those.
+
+## The kilix command
+
+```sh
+kilix ask "what's using the most memory?"
+kilix ask "how many days until Christmas?"
+kilix ask "find pdf files in Downloads"
+kilix ask "what can you do?"      # lists every kind of question
+kilix ask --repl                  # keep asking
+```
+
+Questions are answered directly, without a language model. Anything that would
+do something is shown as a plan first and runs only when you type yes. Weather,
+currency and public address questions use the network; the rest stay on the machine.
+
+Ask can also open, close and type into panes, as in `kilix ask "split right"`,
+once you allow it under Add-ons in `kilix-os config`. That lets any program
+running as you control Kilix, so it is off by default. Starting coding sessions
+and opening Kilix apps from Ask needs full Kilix. Requests that go to a plan are kept
+in a private history file in your home directory; `KILIX_NEEDLE_HISTORY=0` turns that off.
+
+`kilix help` lists the other commands: `weather`, `settings`, `volume`, `stt`,
+`tts`, `app install` and `@`. This is a small command written for kilix-os. Full
+Kilix has many more, and `install.sh` leaves its `kilix` alone if it is already
+in `/usr/bin`.
 
 ## Widgets
 
@@ -162,8 +185,7 @@ the voice service waits before it exits.
 `KILIX_VOICE_TTS_VOICE` (such as `en-gb`) and `KILIX_VOICE_TTS_RATE` (120, 150, 170,
 200 or 240) in `chrome.conf` set the voice and speed.
 
-A right-click on any widget but volume looks for the full Kilix settings, which
-kilix-os does not have, and says so. Hide a widget in `chrome.conf`.
+A right-click on any widget but volume opens `kilix-os config`. Hide a widget in `chrome.conf`.
 
 ## Settings
 
@@ -201,7 +223,7 @@ Edits to the settings files apply at the next login, or with `Ctrl+Shift+F5`.
 `sh tests/run.sh` runs the offline tests. They need no root, display or Kilix.
 The boot picture's sources are in [art/](art/README.md).
 
-`packaging/build.sh OUTDIR` rebuilds the seven packages and their source packages in a Debian 13 container, from the public commits in
+`packaging/build.sh OUTDIR` rebuilds the nine packages and their source packages in a Debian 13 container, from the public commits in
 [packaging/pins.env](packaging/pins.env). It adds one
 [engine patch](packaging/patches/drawn-symbols.patch).
 
@@ -212,8 +234,8 @@ The widget symbols are finished drawings in `assets/widgets.ksym`, made once by
 ## License
 
 [MIT](LICENSE). Kilix and its engine, a kitty fork, are separate programs under
-the GPL version 3, and so is the voice service. kilix-os starts them and does not
-include their code, apart from the engine patch in `packaging/patches`, which is
-under the engine's license. Each release carries the matching source packages.
+the GPL version 3, and so are the voice service and the direct answers of `kilix ask`. kilix-os starts them and does not
+include their code, apart from the engine patch in `packaging/patches` and
+`packaging/kilix-ask/answer.py`, which are under the GPL version 3. Each release carries the matching source packages.
 The Vosk library and speech model, by Alpha Cephei, are under the Apache license
 2.0. eSpeak NG comes from Debian. The boot picture is original artwork under the MIT license.

@@ -84,6 +84,52 @@ changelog kilix-native "$NATIVE_VERSION" \
     "  * Build the native helpers alone, from Kilix ${KILIX_COMMIT:0:12}." debian/changelog
 dpkg-buildpackage -us -uc
 
+# --- kilix-ask ------------------------------------------------------------
+# The small programs behind Kilix Ask's direct answers, in the layout they
+# expect. Weather comes from the installed engine.
+fetch "$KILIX_REPO" "$ASK_COMMIT" "$work/ask/git"
+tree="$work/ask/kilix-ask-$ASK_VERSION"
+mkdir -p "$tree/config/kilix_sdk"
+cd "$work/ask/git"
+for name in asktext weather calc facts sensors volume local alarm when self machine tools about; do
+    cp "config/kilix_$name.py" "$tree/config/"
+done
+cp config/agent_control.py config/content_app.py "$tree/config/"
+for name in __init__ _packages _content_runtime paths panes content hostproc frontend_context caller_context; do
+    cp "config/kilix_sdk/$name.py" "$tree/config/kilix_sdk/"
+done
+cp LICENSE VERSION "$tree/"
+path=third_party/kilix-telemetry
+commit=$(git ls-tree HEAD "$path" | awk '{print $3}')
+fetch "$TELEMETRY_REPO" "$commit" "$work/ask/telemetry"
+mkdir -p "$tree/$path/src/kilix_telemetry"
+cp "$work/ask/telemetry/LICENSE" "$tree/$path/"
+cp "$work/ask/telemetry/src/kilix_telemetry/sensors.py" "$tree/$path/src/kilix_telemetry/"
+cp -r /packaging/kilix-ask "$tree/debian"
+mv "$tree/debian/answer.py" "$tree/answer"
+changelog kilix-ask "$ASK_VERSION" \
+    "  * The direct answers of Kilix Ask, from Kilix ${ASK_COMMIT:0:12}." "$tree/debian/changelog"
+(cd "$tree" && dpkg-buildpackage -us -uc)
+
+# --- kilix-needle ---------------------------------------------------------
+# It carries its own packaging. This release adds the table that picks the job
+# for a request, and drops libraries that only its log and tuning commands use.
+fetch "$NEEDLE_REPO" "$NEEDLE_COMMIT" "$work/needle/git"
+tree="$work/needle/kilix-needle-$NEEDLE_VERSION"
+mkdir "$tree"
+git -C "$work/needle/git" archive HEAD | tar -xf - -C "$tree"
+rm -r "$tree/evals" "$tree/experiments" "$tree/tests" "$tree/third_party"
+cd "$tree"
+# shellcheck disable=SC2016
+sed -i 's/^Depends: .*/Depends: python3, kilix-content, ${misc:Depends}/' debian/control
+# shellcheck disable=SC2016
+sed -i 's|^\ttouch $(D)/router-grammar-only$|\tinstall -Dm 0644 -t $(D)/router-model router-model/router.json router-model/manifest.json|' debian/rules
+grep -q '^Depends: python3, kilix-content, ' debian/control
+grep -q router.json debian/rules
+changelog kilix-needle "$NEEDLE_VERSION" \
+    '  * Include the routing table, and depend only on what Kilix Ask uses.' debian/changelog
+dpkg-buildpackage -us -uc
+
 # --- kilix-volume ---------------------------------------------------------
 fetch "$VOLUME_REPO" "$VOLUME_COMMIT" "$work/volume/git"
 tree="$work/volume/kilix-volume-$VOLUME_VERSION"
@@ -154,7 +200,7 @@ changelog plebian-model-sizer "$SIZER_VERSION" \
 # --- collect --------------------------------------------------------------
 cd "$work"
 cp engine/*.deb engine/*.dsc engine/*.orig.tar.xz engine/*.debian.tar.xz "$release/"
-for part in native volume dictation tmux content sizer; do
+for part in native ask needle volume dictation tmux content sizer; do
     cp "$part"/*.deb "$part"/*.dsc "$part"/*.tar.xz "$release/"
 done
 rm -f "$release"/*-dbgsym_*

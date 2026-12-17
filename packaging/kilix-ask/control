@@ -1,0 +1,21 @@
+Source: kilix-ask
+Section: utils
+Priority: optional
+Maintainer: itsmygithubacct <itsmygithubacct@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/itsmygithubacct/kilix
+Vcs-Git: https://github.com/itsmygithubacct/kilix.git
+Vcs-Browser: https://github.com/itsmygithubacct/kilix
+Rules-Requires-Root: no
+
+Package: kilix-ask
+Architecture: all
+Depends: python3, iproute2, kilix-content, kilix-engine, ${misc:Depends}
+Recommends: kilix-needle, kilix-volume, network-manager, tzdata
+Description: direct answers for plain questions
+ kilix-ask answers questions about the time, sums, units, weather and this
+ computer without a model. It is the first part of the "kilix ask" command;
+ kilix-needle handles requests that do something.
+ .
+ The programs come from Kilix, without the rest of its launcher.

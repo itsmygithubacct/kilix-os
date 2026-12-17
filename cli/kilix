@@ -1,0 +1,63 @@
+#!/bin/sh
+# The small `kilix` command of kilix-os. Full Kilix has a much larger one.
+set -eu
+lib=${KILIX_OS_LIB:-/usr/lib/kilix-os}
+
+usage() {
+    cat <<'TEXT'
+usage: kilix COMMAND
+
+  ask [REQUEST]   ask a question or make a plain request: kilix ask "show memory"
+  weather CITY    the weather now
+  settings        the kilix-os settings screens
+  volume          the sound mixer; or: kilix volume get, set 30, mute, unmute
+  stt, tts        dictation and reading aloud: kilix stt --help
+  app install ID  install one add-on
+  @ COMMAND       control the running Kilix, when you have allowed it
+  version         print the version
+
+Kilix itself starts when the machine does. kilix-os leaves out the other
+commands of full Kilix. See also: kilix-os --help
+TEXT
+}
+
+# Remote control of the running engine. A shell that outlived an engine still
+# has the old engine's address, so it is looked up each time.
+remote() {
+    # shellcheck disable=SC2013  # each is one number
+    for pid in $(sed -n 's/.*@kilix-os-\([0-9][0-9]*\)$/\1/p' /proc/net/unix); do
+        [ ! -O "/proc/$pid" ] || export KITTY_LISTEN_ON="unix:@kilix-os-$pid"
+    done
+    # Ask sets "off", so that it gets this message and not a guess of its own.
+    if [ "${KITTY_LISTEN_ON:-off}" = off ]; then
+        echo "kilix: control of Kilix panes is off. Allow it in: kilix-os config, Add-ons" >&2
+        exit 1
+    fi
+    exec "${KILIX_OS_KITTEN:-/usr/lib/kilix/engine/bin/kitten}" @ "$@"
+}
+
+command=${1:-help}
+[ $# = 0 ] || shift
+case "$command" in
+    ask) exec "$lib/kilix-os" ask "$@" ;;
+    weather) exec "$lib/kilix-os" weather "$@" ;;
+    @) remote "$@" ;;
+    # The status bar adds which widget was clicked; there is one set of screens.
+    settings) exec "$lib/kilix-os" config ;;
+    volume)
+        [ $# = 0 ] || exec "$lib/kilix-os-volume" "$@"
+        exec kilix-volume ;;
+    stt|tts) exec "kilix-$command" "$@" ;;
+    app)
+        if [ "${1:-}" != install ] || [ $# != 2 ]; then echo "usage: kilix app install ID" >&2; exit 2; fi
+        exec "$lib/kilix-os" addon "$2" ;;
+    agent-control)  # Ask starts with this for both
+        echo "opening apps and coding sessions from Ask needs full Kilix" >&2
+        exit 2 ;;
+    version|--version) exec "$lib/kilix-os" version ;;
+    help|-h|--help) usage ;;
+    *)
+        echo "kilix: kilix-os does not have 'kilix $command'; that needs full Kilix." >&2
+        echo "'kilix help' lists what is here." >&2
+        exit 2 ;;
+esac

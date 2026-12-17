@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- New `kilix` command. `kilix ask` answers questions about the machine, the
+  time, sums, units and the weather, and runs plain requests after showing a
+  plan. It is included, in the new `kilix-ask` and `kilix-needle` packages, and
+  no longer an add-on.
+- Tango blue in place of orange for the pages, the active pane and the cursor, with the
+  Tango terminal palette.
+- A right-click on a widget opens the kilix-os settings.
+
 ## 0.4.0
 
 - Dictation uses the Vosk small English model in place of Whistle, and
