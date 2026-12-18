@@ -16,6 +16,9 @@ usage: kilix COMMAND
   volume          the sound mixer; or: kilix volume get, set 30, mute, unmute
   stt, tts        dictation and reading aloud: kilix stt --help
   app install ID  install one add-on
+  pty [COMMAND]   the pane broker that keeps shells alive: alone, its session
+                  manager; also list, status ID, observe ID, attach ID, kill ID,
+                  reaped. kilix pty help shows them all
   @ COMMAND       control the running Kilix, when you have allowed it
   version         print the version
 
@@ -44,6 +47,12 @@ command=${1:-help}
 case "$command" in
     ask|weather|notify|remind|notifications) exec "$lib/kilix-os" "$command" "$@" ;;
     @) remote "$@" ;;
+    pty)
+        # The broker Kilix runs every shell under, with the session's runtime.
+        : "${KITTY_PTY_BROKER_RUNTIME:=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kilix-pty-broker}"
+        export KITTY_PTY_BROKER_RUNTIME
+        [ $# -gt 0 ] || set -- tui
+        exec "${KITTY_PTY_BROKER_EXECUTABLE:-/usr/lib/kilix/native/kitty-pty-broker}" "$@" ;;
     # The status bar adds which widget was clicked; there is one set of screens.
     settings) exec "$lib/kilix-os" config ;;
     volume)

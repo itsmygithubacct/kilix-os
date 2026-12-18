@@ -106,6 +106,10 @@ small | grep -q '^usage: kilix' || fail "kilix without a command must show its h
 rc=0; small @ ls > /dev/null 2> "$tmp/err" || rc=$?
 [ "$rc:$(grep -c 'kilix-os config' "$tmp/err")" = 1:1 ] || fail "remote control that is off must say so"
 [ "$(KILIX_OS_KITTEN="$tmp/kitten" KITTY_LISTEN_ON=unix:x cli/kilix @ ls --self)" = "$tmp/kitten @ ls --self" ] || fail "kilix @"
+# shellcheck disable=SC2016  # for the fake broker to expand
+printf '#!/bin/sh\necho "$KITTY_PTY_BROKER_RUNTIME" "$@"\n' > "$tmp/broker-cli"; chmod +x "$tmp/broker-cli"
+[ "$(env -u KITTY_PTY_BROKER_RUNTIME XDG_RUNTIME_DIR=/r KITTY_PTY_BROKER_EXECUTABLE="$tmp/broker-cli" cli/kilix pty)" = "/r/kilix-pty-broker tui" ] || fail "kilix pty"
+[ "$(KITTY_PTY_BROKER_RUNTIME=/x KITTY_PTY_BROKER_EXECUTABLE="$tmp/broker-cli" cli/kilix pty list --json)" = "/x list --json" ] || fail "kilix pty list"
 rc=0; small pdf-view x 2> "$tmp/err" || rc=$?
 [ "$rc:$(grep -c 'full Kilix' "$tmp/err")" = 2:1 ] || fail "unknown kilix command"
 

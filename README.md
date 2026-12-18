@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.6.0. There is no installer image: kilix-os is
+**Status:** 0.6.1. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -158,8 +158,12 @@ running as you control Kilix, so it is off by default. Starting coding sessions
 and opening Kilix apps from Ask needs full Kilix. Requests that go to a plan are kept
 in a private history file in your home directory; `KILIX_NEEDLE_HISTORY=0` turns that off.
 
+`kilix pty` opens the session manager of the pane broker, which keeps every
+shell running when Kilix restarts; `kilix pty list`, `observe ID` and `attach ID`
+work from any terminal, including over SSH.
+
 `kilix help` lists the other commands: `weather`, `settings`, `volume`, `stt`,
-`tts`, `app install` and `@`. This is a small command written for kilix-os. Full
+`tts`, `pty`, `app install` and `@`. This is a small command written for kilix-os. Full
 Kilix has many more, and `install.sh` leaves its `kilix` alone if it is already
 in `/usr/bin`.
 

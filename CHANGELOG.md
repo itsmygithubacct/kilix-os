@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- `kilix pty`: the pane broker's session manager, and its list, status,
+  observe, attach and kill commands.
+
 ## 0.6.0
 
 - Notifications: programs that send them, `kilix notify` and Kilix itself show
