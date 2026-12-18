@@ -3,7 +3,7 @@ import glob
 import os
 import socket
 
-from . import addons, notices, power, sizer, system
+from . import addons, extras, notices, power, sizer, system
 from .ui import Row
 
 REMOTE = f"{system.DATA}/remote-control"
@@ -182,9 +182,10 @@ def remote_on():
 
 def addon_rows():
     def toggle(screen):
-        if not remote_on() and not screen.confirm("Let Ask control Kilix", [
+        if not remote_on() and not screen.confirm("Let commands control Kilix", [
                 f"Programs running as {system.USER} could then open and close panes, read them",
-                "and type into them. Kilix Ask needs this for pane requests."], "Allow it"):
+                "and type into them. kilix ask needs this for pane requests, and kilix split,",
+                "ls, switch and font-size need it too."], "Allow it"):
             return
         if remote_on():
             os.unlink(REMOTE)
@@ -192,8 +193,22 @@ def addon_rows():
             os.makedirs(system.DATA, mode=0o700, exist_ok=True)
             open(REMOTE, "w").close()
         screen.status = "Saved. It applies at the next login or restart."
-    return addons.rows() + [Row(""), Row("Let Ask control Kilix panes", "on" if remote_on() else "off", toggle,
-                                         "Off by default. kilix ask can still answer questions and find files.")]
+    def record(screen):
+        on = os.path.exists(extras.RECORD)
+        if not on and not screen.confirm("Record pane output", [
+                "Everything shown in a pane opened after the next login is written to disk,",
+                f"up to 4 MB a pane and 64 MB in all, readable only by {system.USER}. That",
+                "includes anything secret that a program prints. Read it with kilix transcript."],
+                "Record"):
+            return
+        extras.set_recording(not on)
+        screen.status = "Saved. It applies at the next login."
+    return addons.rows() + [
+        Row(""),
+        Row("Let commands control Kilix panes", "on" if remote_on() else "off", toggle,
+            "Off by default. kilix ask can still answer questions and find files."),
+        Row("Record pane output", "on" if os.path.exists(extras.RECORD) else "off", record,
+            "Off by default. kilix transcript lists and shows what panes showed.")]
 
 
 def rows():

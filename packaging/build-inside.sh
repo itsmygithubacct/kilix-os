@@ -96,6 +96,13 @@ for name in asktext weather calc facts sensors volume local alarm when self mach
     cp "config/kilix_$name.py" "$tree/config/"
 done
 cp config/agent_control.py config/content_app.py "$tree/config/"
+# Pane commands, the whole of "kilix pty", and the pane log viewer.
+cp config/remote.py config/kilix_pty*.py "$tree/config/"
+mkdir -p "$tree/scripts"
+cp scripts/transcript-view.py "$tree/scripts/"
+# The functions behind "kilix pty", as Kilix's launcher has them. pty-functions.py
+# takes them out by name, and fails if one is missing.
+python3 /packaging/kilix-ask/pty-functions.py kilix > "$tree/pty-functions.sh"
 for name in __init__ _packages _content_runtime paths panes content hostproc frontend_context caller_context; do
     cp "config/kilix_sdk/$name.py" "$tree/config/kilix_sdk/"
 done
@@ -106,6 +113,14 @@ fetch "$TELEMETRY_REPO" "$commit" "$work/ask/telemetry"
 mkdir -p "$tree/$path/src/kilix_telemetry"
 cp "$work/ask/telemetry/LICENSE" "$tree/$path/"
 cp "$work/ask/telemetry/src/kilix_telemetry/sensors.py" "$tree/$path/src/kilix_telemetry/"
+# What a pane showed, from its raw output: for pane logs and observe --text.
+cd "$work/ask/git"
+path=third_party/kilix-transcript-clean
+commit=$(git ls-tree HEAD "$path" | awk '{print $3}')
+fetch "$TRANSCRIPT_CLEAN_REPO" "$commit" "$work/ask/clean"
+mkdir -p "$tree/$path/src"
+cp "$work/ask/clean/LICENSE" "$tree/$path/"
+cp -r "$work/ask/clean/src/kilix_transcript_clean" "$tree/$path/src/"
 cp -r /packaging/kilix-ask "$tree/debian"
 mv "$tree/debian/answer.py" "$tree/answer"
 changelog kilix-ask "$ASK_VERSION" \
@@ -136,14 +151,17 @@ fetch "$VOLUME_REPO" "$VOLUME_COMMIT" "$work/volume/git"
 tree="$work/volume/kilix-volume-$VOLUME_VERSION"
 mkdir -p "$tree/src" "$tree/tools"
 cd "$work/volume/git"
-cp -r tools/volume "$tree/tools/"
-cp -r src/kilix_tui "$tree/src/"
+cp -r tools/volume tools/temps tools/memory tools/switcher "$tree/tools/"
+# kilix-os takes remote control without a password; let the tools do so too.
+patch -s -p1 < /packaging/kilix-volume/no-password.patch
+cp -r src/kilix_tui src/kilix_rollout "$tree/src/"
 mkdir "$tree/src/kilix_desk"
 cp src/kilix_desk/{__init__,tango}.py "$tree/src/kilix_desk/"
 cp LICENSE "$tree/"
 cp -r /packaging/kilix-volume "$tree/debian"
 changelog kilix-volume "$VOLUME_VERSION" \
-    "  * The volume control alone, from kilix-tui-utils ${VOLUME_COMMIT:0:12}." "$tree/debian/changelog"
+    "  * The volume control, and kilix-tools: temps, memory and the pane switcher,
+    from kilix-tui-utils ${VOLUME_COMMIT:0:12}." "$tree/debian/changelog"
 (cd "$tree" && dpkg-buildpackage -us -uc)
 
 # --- kilix-dictation ------------------------------------------------------

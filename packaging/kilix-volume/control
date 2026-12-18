@@ -15,3 +15,12 @@ Replaces: kilix-tui-utils
 Description: volume control for the terminal
  Shows and changes the output volume through PulseAudio or PipeWire. The
  volume widget of the Kilix terminal opens it.
+
+Package: kilix-tools
+Architecture: all
+Depends: python3, kilix-volume (= ${binary:Version}), ${misc:Depends}
+Description: temperature, memory and pane tools for the terminal
+ kilix-temps shows temperatures and fans, kilix-memory shows what uses memory,
+ and kilix-switch (also kilix-panes) lists the pages and panes of Kilix to
+ pick, rename or close one. They are the "kilix temps", "kilix memory" and
+ "kilix switch" commands of kilix-os.

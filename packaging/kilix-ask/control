@@ -18,4 +18,7 @@ Description: direct answers for plain questions
  computer without a model. It is the first part of the "kilix ask" command;
  kilix-needle handles requests that do something.
  .
+ It also carries what the kilix-os "kilix" command needs from Kilix for
+ pane commands, "kilix pty" and the pane log viewer.
+ .
  The programs come from Kilix, without the rest of its launcher.

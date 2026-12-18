@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(TOP / "cli"))
 HOME = tempfile.TemporaryDirectory()
 os.environ.update(GPU_TERMINAL_HOME=HOME.name, KILIX_OS_CONTENT="/nonexistent")
-from kilix_os import addons, config, notices, power, sizer, system, ui  # noqa: E402
+from kilix_os import addons, backup, config, extras, notices, power, sizer, system, ui  # noqa: E402
 
 ME = pwd.getpwuid(os.getuid()).pw_name
 
@@ -210,6 +210,96 @@ class Service(unittest.TestCase):
         self.assertIn("ActionInvoked (uint32 3, 'default')", done.stdout, done.stderr)
         self.assertNotIn("nonsense", done.stdout)
         self.assertIn("exit=0", done.stdout)
+
+
+class Backup(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.data = pathlib.Path(system.DATA)
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "notify.conf").write_text("BATTERY=20\n")
+        (self.data / "remote-control").write_text("")
+
+    def test_save_change_restore(self):
+        path, manifest = backup.create(str(self.dir / "b.tar.gz"))
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        names = [f["name"] for f in manifest["files"]]
+        self.assertIn("user/notify.conf", names)
+        (self.data / "notify.conf").write_text("BATTERY=5\n")
+        (self.data / "remote-control").unlink()
+        done, keep = backup.restore(path, "user")
+        self.assertEqual(sorted(d for _n, d, _s in done),
+                         sorted([str(self.data / "notify.conf"), str(self.data / "remote-control")]))
+        self.assertEqual((self.data / "notify.conf").read_text(), "BATTERY=20\n")
+        self.assertEqual(pathlib.Path(keep, str(self.data / "notify.conf").strip("/").replace("/", "_")).read_text(),
+                         "BATTERY=5\n")
+        self.assertEqual(backup.restore(path, "user")[0], [])
+
+    def tampered(self, name, data, manifest_name=None):
+        import io
+        import tarfile
+        path = self.dir / "t.tar.gz"
+        manifest = {"format": backup.FORMAT, "files": [{"name": manifest_name or name, "size": len(data),
+                    "sha256": __import__("hashlib").sha256(b"other").hexdigest() if manifest_name == "bad" else
+                    __import__("hashlib").sha256(data).hexdigest()}]}
+        with tarfile.open(path, "w:gz") as tar:
+            for n, d in (("manifest.json", json.dumps(manifest).encode()), (name, data)):
+                info = tarfile.TarInfo(n)
+                info.size = len(d)
+                tar.addfile(info, io.BytesIO(d))
+        return str(path)
+
+    def test_refused(self):
+        for archive in (self.tampered("user/../../evil", b"x"), self.tampered("system/etc/passwd", b"x"),
+                        self.tampered("user/notify.conf", b"x", "bad"), self.tampered("user/a", b"x", "user/b"),
+                        str(TOP / "README.md")):
+            with self.subTest(archive), self.assertRaises(backup.BackupError):
+                backup.read(archive)
+        self.assertEqual((self.data / "notify.conf").read_text(), "BATTERY=20\n")
+
+
+class Extras(unittest.TestCase):
+    def setUp(self):
+        for name in ("font-size", "transcripts"):
+            pathlib.Path(system.DATA, name).unlink(missing_ok=True)
+
+    def test_font_size(self):
+        with mock.patch.object(addons, "engine_address", return_value=None), \
+                mock.patch.object(extras, "CONF", "/nonexistent"), mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            self.assertEqual(extras.font_command(["13"]), 0)
+            self.assertEqual(extras.font_size(), 13.0)
+            self.assertEqual(extras.font_command(["+2"]), 0)
+            self.assertEqual(extras.font_size(), 15.0)
+            self.assertEqual(extras.font_command(["smaller"]), 0)
+            self.assertEqual(extras.font_size(), 13.0)
+            self.assertEqual(extras.font_command(["200"]), 2)
+            self.assertEqual(extras.font_command(["reset"]), 0)
+            self.assertEqual(extras.font_size(), 11.0)
+
+    def test_recordings(self):
+        store = pathlib.Path(HOME.name, "rec")
+        store.mkdir(exist_ok=True)
+        for i, name in enumerate(("old", "live", "new")):
+            (store / f"{name}.log").write_bytes(b"x" * 100)
+            (store / f"{name}.meta").write_text(f"cwd=/\ncmd=bash {name}\n")
+            os.utime(store / f"{name}.log", (1000 + i, 1000 + i))
+        broker = store / "broker"
+        broker.write_text("#!/bin/sh\nprintf 'live\\tattached\\n'\n")
+        broker.chmod(0o755)
+        with mock.patch.object(extras, "BROKER", str(broker)), mock.patch.dict(os.environ, KILIX_TRANSCRIPT_DIR=str(store)):
+            self.assertEqual([r[2] for r in extras.recordings()], ["new", "live", "old"])
+            self.assertEqual(extras.prune(150), 1)       # "old" goes; "live" is being written
+            self.assertEqual(sorted(p.name for p in store.glob("*.log")), ["live.log", "new.log"])
+            self.assertEqual(extras.prune(0), 1)
+            self.assertEqual([p.name for p in store.glob("*.log")], ["live.log"])
+        with mock.patch("sys.stdout"):
+            self.assertEqual(extras.transcript_command(["on"]), 0)
+            self.assertTrue(os.path.exists(extras.RECORD))
+            self.assertEqual(extras.transcript_command(["off"]), 0)
+            self.assertFalse(os.path.exists(extras.RECORD))
+        with mock.patch("sys.stderr"):
+            self.assertEqual(extras.transcript_command(["view", "../x"]), 2)
 
 
 class FakeWindow:

@@ -86,7 +86,24 @@ else
     rm -f "$bus_dir/org.freedesktop.Notifications.service"
 fi
 
-# Remote control of the engine is off unless the user allowed it for Kilix Ask.
+# Recording of pane output, when the user turned it on with kilix transcript on.
+if [ -e "$data/transcripts" ]; then
+    KITTY_PTY_BROKER_TRANSCRIPT_DIR="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix/state/transcripts"
+    if mkdir -p "$KITTY_PTY_BROKER_TRANSCRIPT_DIR" && chmod 700 "$KITTY_PTY_BROKER_TRANSCRIPT_DIR"; then
+        export KITTY_PTY_BROKER_TRANSCRIPT_DIR KITTY_PTY_BROKER_TRANSCRIPT_LIMIT=4194304
+        # Old recordings over the budget go, in the background.
+        ( "${KILIX_OS_LIB:-/usr/lib/kilix-os}/kilix-os" transcript prune > /dev/null 2>&1 & )
+    fi
+fi
+
+# The text size set with kilix font-size.
+{ read -r font < "$data/font-size"; } 2> /dev/null || font=''
+case "$font" in
+    ''|.*|*.*.*|*[!0-9.]*|????*?) ;;   # kilix font-size writes such as 13 or 12.5
+    *) set -- -o "font_size=$font" "$@" ;;
+esac
+
+# Remote control of the engine is off unless the user allowed it.
 if [ -e "$data/remote-control" ]; then
     set -- -o allow_remote_control=socket-only -o listen_on=unix:@kilix-os "$@"
 fi

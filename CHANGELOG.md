@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- More of Kilix's commands: `kilix ls`, `focus`, `split`, `new-tab`, `pane`,
+  `tab`, `watch`, `fullscreen` and `switch` for panes and pages, once control of
+  panes is allowed; `font-size`; `temps` and `memory`; and all of `kilix pty`.
+- `kilix transcript`: recording of what panes show, off until turned on.
+- `kilix backup`: save and restore the kilix-os settings.
+- `kilix help-search` and `kilix shell`.
+- New package `kilix-tools`.
+
 ## 0.6.1
 
 - `kilix pty`: the pane broker's session manager, and its list, status,

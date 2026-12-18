@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.6.1. There is no installer image: kilix-os is
+**Status:** 0.7.0. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
@@ -51,7 +51,7 @@ system. kilix-os shares its terminal and leaves out the rest.
 
 You need Debian 13 on AMD64 and a working display driver with OpenGL 3.3.
 
-Download the nine `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
+Download the ten `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
 directory, then check and install them there:
 
 ```sh
@@ -67,7 +67,7 @@ tmux, `tb` (the `tmux-cli` package, from
 NetworkManager), the screen locker (`physlock` and `swayidle`) and the model
 sizer are required: `enable` refuses to continue without them.
 `kilix-volume`, `kilix-dictation` and the sound packages are only needed for
-their widgets. `kilix-ask`, `kilix-needle` and `kilix-content` are for `kilix ask`
+their widgets, and `kilix-tools` for `kilix temps`, `memory` and `switch`. `kilix-ask`, `kilix-needle` and `kilix-content` are for `kilix ask`
 and add-ons. `python3-gi` runs the notification service, and `libnotify-bin`
 adds `notify-send` if you want it. If you use PipeWire, keep it and leave out `pulseaudio`.
 
@@ -83,7 +83,7 @@ sudo ./install.sh install       # copies files; does not change how you log in
 sudo ./install.sh enable USER   # log USER in from the next boot
 ```
 
-**Updates:** Debian's own updates do not cover these nine packages, because there
+**Updates:** Debian's own updates do not cover these ten packages, because there
 is no apt repository for them yet. Watch the Releases page, and install newer
 packages the same way.
 
@@ -158,12 +158,29 @@ running as you control Kilix, so it is off by default. Starting coding sessions
 and opening Kilix apps from Ask needs full Kilix. Requests that go to a plan are kept
 in a private history file in your home directory; `KILIX_NEEDLE_HISTORY=0` turns that off.
 
-`kilix pty` opens the session manager of the pane broker, which keeps every
-shell running when Kilix restarts; `kilix pty list`, `observe ID` and `attach ID`
-work from any terminal, including over SSH.
+Other commands:
 
-`kilix help` lists the other commands: `weather`, `settings`, `volume`, `stt`,
-`tts`, `pty`, `app install` and `@`. This is a small command written for kilix-os. Full
+| Command | What it does |
+|---|---|
+| `kilix pty` | the session manager of the pane broker, which keeps every shell running when Kilix restarts; also `list`, `observe ID`, `attach ID`, `journals`, `pane ID` and the rest of full Kilix's `kilix pty`, from any terminal, including over SSH |
+| `kilix temps`, `kilix memory` | temperatures and fans; what uses memory |
+| `kilix transcript` | what panes showed, once recording is on (`kilix transcript on`, or Add-ons in `kilix-os config`); `view ID` reads one |
+| `kilix backup` | saves your kilix-os settings and the system ones in `~/kilix-os-backups`; `restore FILE` puts them back |
+| `kilix font-size 13` | the text size, kept for the next login; `+2`, `-2` and `reset` too |
+| `kilix help-search WORDS` | searches the Kilix guides, with the Help add-on |
+| `kilix shell` | bash in this pane |
+
+These control the running Kilix, so they need "Let commands control Kilix panes"
+under Add-ons in `kilix-os config`, which is off by default: `kilix ls`, `focus`,
+`split`, `new-tab`, `pane`, `tab`, `watch`, `fullscreen`, `switch` (pick, rename
+or close a pane from a list) and `@`. Without it, `font-size` applies at the next
+login.
+
+Recording keeps everything a pane shows, including anything secret a program
+prints, up to 4 MB a pane and 64 MB in all, in `~/.local/gpu_terminal/kilix/state/transcripts`.
+It is off until you turn it on. A backup holds no passwords.
+
+`kilix help` lists them all. This is a small command written for kilix-os. Full
 Kilix has many more, and `install.sh` leaves its `kilix` alone if it is already
 in `/usr/bin`.
 
@@ -229,6 +246,7 @@ A right-click on any widget but volume opens `kilix-os config`. Hide a widget in
 | `/etc/kilix-os/session.conf` | persistent panes and their memory limit |
 | `~/.local/gpu_terminal/kilix-os/kilix.conf` | your own engine settings, read last |
 | `~/.local/gpu_terminal/kilix-os/power.conf` | your lock and sleep times, written by `kilix-os power-management` |
+| `~/.local/gpu_terminal/kilix-os/font-size` | the text size, written by `kilix font-size` |
 
 | Keys | Action |
 |---|---|
@@ -255,7 +273,7 @@ Edits to the settings files apply at the next login, or with `Ctrl+Shift+F5`.
 `sh tests/run.sh` runs the offline tests. They need no root, display or Kilix.
 The boot picture's sources are in [art/](art/README.md).
 
-`packaging/build.sh OUTDIR` rebuilds the nine packages and their source packages in a Debian 13 container, from the public commits in
+`packaging/build.sh OUTDIR` rebuilds the ten packages and their source packages in a Debian 13 container, from the public commits in
 [packaging/pins.env](packaging/pins.env). It adds one
 [engine patch](packaging/patches/drawn-symbols.patch).
 

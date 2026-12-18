@@ -233,6 +233,27 @@ def packages(a):
     run("apt-get", "install", "--no-install-recommends", *names)
 
 
+def restore(a):
+    """Put back the system settings of a kilix backup, after checking it again."""
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from kilix_os import backup  # noqa: PLC0415  only this verb needs it
+    if ROOT:
+        die("restore is not tested with a test root")
+    try:
+        done, keep = backup.restore(a.archive, "system")
+    except (backup.BackupError, OSError) as e:
+        die(f"not restored, {e}")
+    for _name, dest, state in done:
+        print(f"restored {dest} ({state})")
+    if not done:
+        print("The system settings already match this backup.")
+        return
+    print(f"The files it replaced are in {keep}.")
+    if any(dest == LOGIND for _n, dest, _s in done):
+        run("systemctl", "kill", "--signal=HUP", "systemd-logind.service", check=False)
+    print("Restart the machine for every setting to apply.")
+
+
 def main():
     p = argparse.ArgumentParser(prog="kilix-os-admin", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="verb", required=True)
@@ -258,6 +279,7 @@ def main():
     verb("hostname", hostname, ("name", {}))
     verb("reconfigure", lambda a: run("dpkg-reconfigure", a.what), ("what", {"choices": RECONFIGURE}))
     verb("packages", packages, ("what", {"choices": ("base", "addon-tools", "update")}))
+    verb("restore", restore, ("archive", {}))
     a = p.parse_args()
     if os.getuid() != 0 and not ROOT:
         die("run this as root")

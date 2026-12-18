@@ -1,12 +1,31 @@
 #!/usr/bin/make -f
+# kilix-volume carries the shared library; kilix-tools adds tools beside it.
 R := debian/kilix-volume
+T := debian/kilix-tools
+L := usr/lib/kilix-volume
+
 %:
 	dh $@
+
 override_dh_auto_build override_dh_auto_test:
+
+define launcher
+	printf '#!/bin/sh\nexec python3 /$(L)/tools/$(2)/main.py "$$@"\n' > $(T)/usr/bin/$(1)
+	chmod 755 $(T)/usr/bin/$(1)
+endef
+
 override_dh_auto_install:
-	install -d $(R)/usr/lib/kilix-volume/tools $(R)/usr/bin
-	cp -r src $(R)/usr/lib/kilix-volume/
-	cp -r tools/volume $(R)/usr/lib/kilix-volume/tools/
-	rm -rf $(R)/usr/lib/kilix-volume/tools/volume/tests
-	printf '#!/bin/sh\nexec python3 /usr/lib/kilix-volume/tools/volume/main.py "$$@"\n' > $(R)/usr/bin/kilix-volume
+	install -d $(R)/$(L)/tools $(R)/usr/bin $(T)/$(L)/tools $(T)/usr/bin
+	install -d $(R)/$(L)/src $(T)/$(L)/src
+	cp -r src/kilix_tui src/kilix_desk $(R)/$(L)/src/
+	cp -r src/kilix_rollout $(T)/$(L)/src/
+	cp -r tools/volume $(R)/$(L)/tools/
+	rm -rf $(R)/$(L)/tools/volume/tests
+	printf '#!/bin/sh\nexec python3 /$(L)/tools/volume/main.py "$$@"\n' > $(R)/usr/bin/kilix-volume
 	chmod 755 $(R)/usr/bin/kilix-volume
+	cp -r tools/temps tools/memory tools/switcher $(T)/$(L)/tools/
+	rm -rf $(T)/$(L)/tools/*/tests
+	$(call launcher,kilix-temps,temps)
+	$(call launcher,kilix-memory,memory)
+	$(call launcher,kilix-switch,switcher)
+	$(call launcher,kilix-panes,switcher)

@@ -15,4 +15,11 @@ override_dh_auto_install:
 	cp -r config VERSION $(D)/
 	install -Dm 0644 third_party/kilix-telemetry/src/kilix_telemetry/sensors.py \
 		$(D)/third_party/kilix-telemetry/src/kilix_telemetry/sensors.py
+	install -d $(D)/third_party/kilix-transcript-clean/src
+	cp -r third_party/kilix-transcript-clean/src/kilix_transcript_clean \
+		$(D)/third_party/kilix-transcript-clean/src/
 	install -m 0755 answer $(D)/answer
+	cp -r scripts $(D)/
+	install -m 0644 pty-functions.sh $(D)/pty-functions.sh
+	install -m 0755 debian/pty $(D)/pty
+	install -m 0755 debian/build-pty-broker.sh $(D)/scripts/build-pty-broker.sh

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Copyright 2026 itsmygithubacct. GPL-3.
+# "kilix pty" on kilix-os: the functions of Kilix's launcher, with the paths of
+# the kilix-os packages in place of a Kilix checkout.
+set -euo pipefail
+KILIX_HOME=/usr/lib/kilix-ask
+_self=kilix
+storage=${KILIX_STORAGE_HOME:-${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix}
+KILIX_STATE_DIRECTORY=${KILIX_STATE_DIRECTORY:-$storage/state}
+KILIX_SESSION_HOME=${KILIX_SESSION_HOME:-$storage/session}
+KILIX_RC_PASSWORD_FILE=${KILIX_RC_PASSWORD_FILE:-}
+KITTY_PTY_BROKER_EXECUTABLE=${KITTY_PTY_BROKER_EXECUTABLE:-/usr/lib/kilix/native/kitty-pty-broker}
+export KITTY_PTY_BROKER_EXECUTABLE
+FORK=/usr/lib/kilix/engine/bin/kitty PACKAGED='' PREBUILT=''
+_kilix_userland=gnu
+# shellcheck source=/dev/null
+. "$KILIX_HOME/pty-functions.sh"
+_kilix_pty_cli "$@"

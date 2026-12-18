@@ -108,8 +108,23 @@ rc=0; small @ ls > /dev/null 2> "$tmp/err" || rc=$?
 [ "$(KILIX_OS_KITTEN="$tmp/kitten" KITTY_LISTEN_ON=unix:x cli/kilix @ ls --self)" = "$tmp/kitten @ ls --self" ] || fail "kilix @"
 # shellcheck disable=SC2016  # for the fake broker to expand
 printf '#!/bin/sh\necho "$KITTY_PTY_BROKER_RUNTIME" "$@"\n' > "$tmp/broker-cli"; chmod +x "$tmp/broker-cli"
-[ "$(env -u KITTY_PTY_BROKER_RUNTIME XDG_RUNTIME_DIR=/r KITTY_PTY_BROKER_EXECUTABLE="$tmp/broker-cli" cli/kilix pty)" = "/r/kilix-pty-broker tui" ] || fail "kilix pty"
-[ "$(KITTY_PTY_BROKER_RUNTIME=/x KITTY_PTY_BROKER_EXECUTABLE="$tmp/broker-cli" cli/kilix pty list --json)" = "/x list --json" ] || fail "kilix pty list"
+[ "$(env -u KITTY_PTY_BROKER_RUNTIME XDG_RUNTIME_DIR=/r KILIX_OS_FROM_KILIX=/nonexistent KITTY_PTY_BROKER_EXECUTABLE="$tmp/broker-cli" cli/kilix pty)" = "/r/kilix-pty-broker tui" ] || fail "kilix pty"
+[ "$(KITTY_PTY_BROKER_RUNTIME=/x KILIX_OS_FROM_KILIX=/nonexistent KITTY_PTY_BROKER_EXECUTABLE="$tmp/broker-cli" cli/kilix pty list --json)" = "/x list --json" ] || fail "kilix pty list"
+# Pane commands, pty and the tools.
+mkdir -p "$tmp/fromkilix/config"
+printf 'import os, sys\nprint(os.environ["KILIX_KITTEN"], os.environ["KITTY_LISTEN_ON"], *sys.argv[1:])\n' \
+    > "$tmp/fromkilix/config/remote.py"
+printf '#!/bin/sh\necho pty "$@"\n' > "$tmp/fromkilix/pty"; chmod +x "$tmp/fromkilix/pty"
+rc=0; KILIX_OS_FROM_KILIX="$tmp/fromkilix" small split --cwd here 2> "$tmp/err" || rc=$?
+[ "$rc:$(grep -c 'kilix-os config' "$tmp/err")" = 1:1 ] || fail "pane commands need control to be allowed"
+[ "$(KILIX_OS_FROM_KILIX="$tmp/fromkilix" KILIX_OS_KITTEN="$tmp/kitten" KITTY_LISTEN_ON=unix:x cli/kilix split --cwd here)" \
+    = "$tmp/kitten unix:x split --cwd here" ] || fail "kilix split"
+[ "$(KILIX_OS_FROM_KILIX="$tmp/fromkilix" small pty journals list)" = "pty journals list" ] || fail "kilix pty from kilix-ask"
+[ "$(small shell -c 'echo shell')" = shell ] || fail "kilix shell"
+[ "$(small backup help)" = "$tmp/lib/kilix-os backup help" ] || fail "kilix backup"
+[ "$(small font-size +2)" = "$tmp/lib/kilix-os font-size +2" ] || fail "kilix font-size"
+rc=0; PATH=/usr/bin:/bin small temps 2> "$tmp/err" || rc=$?
+[ "$rc:$(grep -c 'apt install kilix-tools' "$tmp/err")" = 1:1 ] || fail "kilix temps without kilix-tools"
 rc=0; small pdf-view x 2> "$tmp/err" || rc=$?
 [ "$rc:$(grep -c 'full Kilix' "$tmp/err")" = 2:1 ] || fail "unknown kilix command"
 

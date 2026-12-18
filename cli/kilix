@@ -14,13 +14,22 @@ usage: kilix COMMAND
   remind WHEN     kilix remind in 10 minutes to stretch; alone, lists them
   settings        the kilix-os settings screens
   volume          the sound mixer; or: kilix volume get, set 30, mute, unmute
+  temps, memory   temperatures and fans; what uses memory
   stt, tts        dictation and reading aloud: kilix stt --help
-  app install ID  install one add-on
   pty [COMMAND]   the pane broker that keeps shells alive: alone, its session
-                  manager; also list, status ID, observe ID, attach ID, kill ID,
-                  reaped. kilix pty help shows them all
-  @ COMMAND       control the running Kilix, when you have allowed it
+                  manager; kilix pty help lists list, observe, attach, journals...
+  transcript      recorded pane output, when recording is on: list, view ID
+  backup          save or restore your kilix-os settings: kilix backup help
+  help-search WORDS   search the Kilix guides (the Help add-on)
+  shell [ARGS]    run bash in this pane
+  app install ID  install one add-on
   version         print the version
+
+These control the running Kilix, once allowed under kilix-os config, Add-ons:
+  ls, focus, split, new-tab, pane, tab, watch, fullscreen   panes and pages
+  switch          pick, rename or close a pane from a list (also: panes)
+  font-size [N|+N|-N|reset]   the text size; kilix font-size alone shows it
+  @ COMMAND       any remote-control command of the engine
 
 Kilix itself starts when the machine does. kilix-os leaves out the other
 commands of full Kilix. See also: kilix-os --help
@@ -29,30 +38,57 @@ TEXT
 
 # Remote control of the running engine. A shell that outlived an engine still
 # has the old engine's address, so it is looked up each time.
-remote() {
+address() {
     # shellcheck disable=SC2013  # each is one number
     for pid in $(sed -n 's/.*@kilix-os-\([0-9][0-9]*\)$/\1/p' /proc/net/unix); do
         [ ! -O "/proc/$pid" ] || export KITTY_LISTEN_ON="unix:@kilix-os-$pid"
     done
     # Ask sets "off", so that it gets this message and not a guess of its own.
-    if [ "${KITTY_LISTEN_ON:-off}" = off ]; then
-        echo "kilix: control of Kilix panes is off. Allow it in: kilix-os config, Add-ons" >&2
-        exit 1
-    fi
-    exec "${KILIX_OS_KITTEN:-/usr/lib/kilix/engine/bin/kitten}" @ "$@"
+    [ "${KITTY_LISTEN_ON:-off}" != off ]
+}
+need_control() {
+    address && return 0
+    echo "kilix: control of Kilix panes is off. Allow it in: kilix-os config, Add-ons" >&2
+    exit 1
+}
+kitten=${KILIX_OS_KITTEN:-/usr/lib/kilix/engine/bin/kitten}
+from_kilix=${KILIX_OS_FROM_KILIX:-/usr/lib/kilix-ask}
+tools() {
+    command -v "$1" > /dev/null && return 0
+    echo "kilix: $1 is in the package kilix-tools: sudo apt install kilix-tools" >&2
+    exit 1
 }
 
 command=${1:-help}
 [ $# = 0 ] || shift
 case "$command" in
     ask|weather|notify|remind|notifications) exec "$lib/kilix-os" "$command" "$@" ;;
-    @) remote "$@" ;;
-    pty)
+    @) need_control; exec "$kitten" @ "$@" ;;
+    ls|focus|watch|fullscreen|pane|tab|new-pane|split|new-tab|new-page)
+        need_control
+        KILIX_KITTEN=$kitten KILIX_HOME=$from_kilix exec python3 "$from_kilix/config/remote.py" "$command" "$@" ;;
+    font-size|screen-size) exec "$lib/kilix-os" font-size "$@" ;;
+    switch|switcher|panes|pane-center)
+        tools kilix-switch; need_control
+        KILIX_KITTEN=$kitten KILIX_RC_NO_PASSWORD=1 exec kilix-switch "$@" ;;
+    temps|temperature|temperatures) tools kilix-temps; exec kilix-temps "$@" ;;
+    memory|mem|ram) tools kilix-memory; exec kilix-memory "$@" ;;
+    pty|pty-manager|pty-tui)
         # The broker Kilix runs every shell under, with the session's runtime.
         : "${KITTY_PTY_BROKER_RUNTIME:=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kilix-pty-broker}"
         export KITTY_PTY_BROKER_RUNTIME
+        # "pty pane" asks the engine which session a pane has.
+        address || true
+        KILIX_KITTEN=$kitten
+        export KILIX_KITTEN
+        [ ! -x "$from_kilix/pty" ] || exec "$from_kilix/pty" "$@"
         [ $# -gt 0 ] || set -- tui
         exec "${KITTY_PTY_BROKER_EXECUTABLE:-/usr/lib/kilix/native/kitty-pty-broker}" "$@" ;;
+    transcript|transcripts|session-log|session-logs|backup|help-search)
+        exec "$lib/kilix-os" "$command" "$@" ;;
+    shell)
+        case "${1:-}" in -h|--help|help) echo "usage: kilix shell [BASH-ARGS...]: runs bash in this pane"; exit 0 ;; esac
+        exec bash "$@" ;;
     # The status bar adds which widget was clicked; there is one set of screens.
     settings) exec "$lib/kilix-os" config ;;
     volume)

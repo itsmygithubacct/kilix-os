@@ -62,10 +62,13 @@ check() {
         else echo "warning  $3 needs the package $2"; fi
     }
     optional kilix-volume kilix-volume "volume widget"
+    optional kilix-temps kilix-tools "kilix temps, memory and switch"
     optional pactl pulseaudio-utils "sound"
     if python3 -Ic 'import gi' 2>/dev/null; then echo "ok       notifications"
     else echo "warning  notifications need the package python3-gi"; fi
     optional kilix-voiced kilix-dictation "dictation and reading aloud"
+    if [ -x /usr/lib/kilix-ask/pty ]; then echo "ok       kilix pty, pane commands and pane logs"
+    else echo "warning  kilix pty, pane commands and pane logs need the package kilix-ask"; fi
     if [ -x /usr/lib/kilix-ask/answer ] && [ -x /usr/share/kilix-needle/kilix-needle ]; then echo "ok       kilix ask"
     else echo "warning  kilix ask needs the packages kilix-ask and kilix-needle"; fi
     if [ -d /usr/share/kilix-content ]; then echo "ok       add-ons"
