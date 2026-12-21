@@ -123,7 +123,9 @@ rc=0; KILIX_OS_FROM_KILIX="$tmp/fromkilix" small split --cwd here 2> "$tmp/err" 
 [ "$(small shell -c 'echo shell')" = shell ] || fail "kilix shell"
 [ "$(small backup help)" = "$tmp/lib/kilix-os backup help" ] || fail "kilix backup"
 [ "$(small font-size +2)" = "$tmp/lib/kilix-os font-size +2" ] || fail "kilix font-size"
-rc=0; PATH=/usr/bin:/bin small temps 2> "$tmp/err" || rc=$?
+# An empty PATH, so the result does not depend on what this machine has installed.
+mkdir -p "$tmp/nopath"
+rc=0; env -u KITTY_LISTEN_ON PATH="$tmp/nopath" KILIX_OS_LIB="$tmp/lib" cli/kilix temps 2> "$tmp/err" || rc=$?
 [ "$rc:$(grep -c 'apt install kilix-tools' "$tmp/err")" = 1:1 ] || fail "kilix temps without kilix-tools"
 rc=0; small pdf-view x 2> "$tmp/err" || rc=$?
 [ "$rc:$(grep -c 'full Kilix' "$tmp/err")" = 2:1 ] || fail "unknown kilix command"
