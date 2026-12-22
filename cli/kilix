@@ -40,7 +40,7 @@ TEXT
 # has the old engine's address, so it is looked up each time.
 address() {
     # shellcheck disable=SC2013  # each is one number
-    for pid in $(sed -n 's/.*@kilix-os-\([0-9][0-9]*\)$/\1/p' /proc/net/unix); do
+    for pid in $(sed -n 's/.*@kilix-os-\([0-9][0-9]*\)$/\1/p' "${KILIX_OS_SOCKETS:-/proc/net/unix}"); do
         [ ! -O "/proc/$pid" ] || export KITTY_LISTEN_ON="unix:@kilix-os-$pid"
     done
     # Ask sets "off", so that it gets this message and not a guess of its own.

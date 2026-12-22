@@ -98,6 +98,8 @@ sleep 4
 mkdir -p "$tmp/lib"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "$0" "$@"\n' | tee "$tmp/lib/kilix-os" > "$tmp/kitten"; chmod +x "$tmp/lib/kilix-os" "$tmp/kitten"
+# No sockets, so that a Kilix running here with control allowed is not found.
+export KILIX_OS_SOCKETS=/dev/null
 small() { env -u KITTY_LISTEN_ON KILIX_OS_LIB="$tmp/lib" KILIX_OS_KITTEN="$tmp/kitten" cli/kilix "$@"; }
 [ "$(small ask --yes show memory)" = "$tmp/lib/kilix-os ask --yes show memory" ] || fail "kilix ask"
 [ "$(small settings --widget network)" = "$tmp/lib/kilix-os config" ] || fail "kilix settings"
