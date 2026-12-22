@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- `kilix fullscreen` works: it failed with "Remote control is allowed over a
+  socket only".
+
 ## 0.7.0
 
 - More of Kilix's commands: `kilix ls`, `focus`, `split`, `new-tab`, `pane`,

@@ -66,6 +66,8 @@ case "$command" in
     @) need_control; exec "$kitten" @ "$@" ;;
     ls|focus|watch|fullscreen|pane|tab|new-pane|split|new-tab|new-page)
         need_control
+        # Kilix asks for this one through the terminal, but only the socket is open here.
+        [ "$command$#" != fullscreen0 ] || exec "$kitten" @ resize-os-window --action toggle-fullscreen
         KILIX_KITTEN=$kitten KILIX_HOME=$from_kilix exec python3 "$from_kilix/config/remote.py" "$command" "$@" ;;
     font-size|screen-size) exec "$lib/kilix-os" font-size "$@" ;;
     switch|switcher|panes|pane-center)

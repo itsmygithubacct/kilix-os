@@ -119,6 +119,8 @@ rc=0; KILIX_OS_FROM_KILIX="$tmp/fromkilix" small split --cwd here 2> "$tmp/err" 
 [ "$rc:$(grep -c 'kilix-os config' "$tmp/err")" = 1:1 ] || fail "pane commands need control to be allowed"
 [ "$(KILIX_OS_FROM_KILIX="$tmp/fromkilix" KILIX_OS_KITTEN="$tmp/kitten" KITTY_LISTEN_ON=unix:x cli/kilix split --cwd here)" \
     = "$tmp/kitten unix:x split --cwd here" ] || fail "kilix split"
+[ "$(KILIX_OS_FROM_KILIX="$tmp/fromkilix" KILIX_OS_KITTEN="$tmp/kitten" KITTY_LISTEN_ON=unix:x cli/kilix fullscreen)" \
+    = "$tmp/kitten @ resize-os-window --action toggle-fullscreen" ] || fail "kilix fullscreen must use the socket"
 [ "$(KILIX_OS_FROM_KILIX="$tmp/fromkilix" small pty journals list)" = "pty journals list" ] || fail "kilix pty from kilix-ask"
 [ "$(small shell -c 'echo shell')" = shell ] || fail "kilix shell"
 [ "$(small backup help)" = "$tmp/lib/kilix-os backup help" ] || fail "kilix backup"
