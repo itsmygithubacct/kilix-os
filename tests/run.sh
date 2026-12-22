@@ -195,6 +195,8 @@ cmp -s assets/widgets.ksym "$tmp/root/usr/share/kilix-os/widgets.ksym" || fail "
 [ "$("$tmp/root/usr/bin/kilix-os" version)" != "" ] || fail "command does not start"
 "$tmp/root/usr/bin/kilix" help > /dev/null || fail "kilix does not start"
 [ -x "$tmp/root/usr/lib/kilix-os/kilix-os-setup" ] || fail "setup copy missing"
+term="$tmp/root/etc/terminfo/x/xterm-kitty"
+[ "$(readlink "$term")" = /usr/lib/kilix/engine/share/terminfo/x/xterm-kitty ] || fail "terminal type not installed"
 echo '# mine' >> "$tmp/root/etc/kilix-os/kilix.conf"
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
 grep -q '# mine' "$tmp/root/etc/kilix-os/kilix.conf" || fail "edited settings overwritten"
@@ -208,11 +210,14 @@ DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
 [ ! -e "$tmp/root/usr/lib/kilix-os" ] || fail "command files left behind"
 [ ! -L "$tmp/root/usr/bin/kilix-os" ] || fail "command link left behind"
 [ ! -L "$tmp/root/usr/bin/kilix" ] || fail "kilix command left behind"
-# A full Kilix command is neither replaced nor removed.
+[ ! -e "$tmp/root/etc/terminfo/x" ] || fail "terminal type left behind"
+# A full Kilix command and another terminal type are neither replaced nor removed.
 echo full > "$tmp/root/usr/bin/kilix"
+mkdir -p "${term%/*}"; echo other > "$term"
 DESTDIR="$tmp/root" ./install.sh install > /dev/null
 DESTDIR="$tmp/root" ./install.sh uninstall > /dev/null
 [ "$(cat "$tmp/root/usr/bin/kilix")" = full ] || fail "full kilix command was touched"
+[ "$(cat "$term")" = other ] || fail "another terminal type was touched"
 [ ! -e "$tmp/root/usr/share/plymouth/themes/kilix-os" ] || fail "theme left behind"
 [ -e "$tmp/root/etc/kilix-os/kilix.conf" ] || fail "uninstall removed settings"
 

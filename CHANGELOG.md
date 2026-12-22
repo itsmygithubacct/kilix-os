@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- The terminal type `xterm-kitty` is installed for the whole system, so `tmux`
+  and other full-screen programs start when you connect with SSH from Kilix.
+
 ## 0.7.1
 
 - `kilix fullscreen` works: it failed with "Remote control is allowed over a

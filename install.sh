@@ -15,6 +15,9 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 dest=${DESTDIR:-}
 unit=kilix-os@
 kilix_link=../lib/kilix-os/kilix
+# Programs outside Kilix, such as tmux over SSH from a Kilix pane, look here.
+terminfo=/etc/terminfo/x/xterm-kitty
+terminfo_link=/usr/lib/kilix/engine/share/terminfo/x/xterm-kitty
 theme=/usr/share/plymouth/themes/kilix-os
 grub_part=/etc/default/grub.d/kilix-os.cfg
 
@@ -57,6 +60,8 @@ check() {
     else
         echo "warning  no pane broker (kilix-native): shells will not survive a crash"
     fi
+    if [ -e "$terminfo" ] || [ -e /usr/share/terminfo/x/xterm-kitty ]; then echo "ok       terminal type xterm-kitty"
+    else echo "warning  no terminal type xterm-kitty: tmux over SSH from Kilix will not start; run install"; fi
     optional() { # COMMAND PACKAGE WIDGET
         if command -v "$1" >/dev/null 2>&1; then echo "ok       $3"
         else echo "warning  $3 needs the package $2"; fi
@@ -94,6 +99,12 @@ install_files() {
         ln -sf "$kilix_link" "$dest/usr/bin/kilix"
     else
         echo "kept the other kilix command in $dest/usr/bin"
+    fi
+    if [ -e "$dest$terminfo" ] && [ "$(readlink "$dest$terminfo")" != "$terminfo_link" ]; then
+        echo "kept the other $dest$terminfo"
+    else
+        install -d "$dest${terminfo%/*}"
+        ln -sfn "$terminfo_link" "$dest$terminfo"
     fi
     rm -f "$dest/usr/lib/kilix-os/kilix-remote"
     install -m 0644 "$here/VERSION" "$dest/usr/share/kilix-os/"
@@ -185,6 +196,10 @@ uninstall_files() {
     disable_all
     if [ -z "$dest" ] && [ -e "$grub_part" ]; then set_splash off; fi
     [ "$(readlink "$dest/usr/bin/kilix")" != "$kilix_link" ] || rm -f "$dest/usr/bin/kilix"
+    if [ "$(readlink "$dest$terminfo")" = "$terminfo_link" ]; then
+        rm -f "$dest$terminfo"
+        rmdir "$dest${terminfo%/*}" 2>/dev/null || :
+    fi
     rm -f "$dest/usr/bin/kilix-os" \
         "$dest/usr/lib/systemd/system/kilix-os@.service" "$dest/etc/pam.d/kilix-os"
     for file in /etc/systemd/logind.conf.d/50-kilix-os.conf \

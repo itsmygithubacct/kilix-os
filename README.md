@@ -6,7 +6,7 @@ It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
-**Status:** 0.7.1. There is no installer image: kilix-os is
+**Status:** 0.7.2. There is no installer image: kilix-os is
 a small set of files added to an existing Debian 13 system.
 
 ## What it does
