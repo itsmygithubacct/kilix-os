@@ -88,7 +88,9 @@ if grep -q '^KILIX_CHROME_NOTICES=1' "$conf_dir/chrome.conf" 2> /dev/null \
     && [ -x "$service" ] && [ -d "$bus_dir" ] && python3 -Ic 'import gi' 2> /dev/null; then
     printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=%s\n' "$service" \
         > "$bus_dir/org.freedesktop.Notifications.service"
-    [ ! -x "$idle" ] || "$idle" alerts $$ &
+    # A command of its own: after "||", bash would keep a second shell waiting,
+    # and that shell would hold the pipe that tells cage the engine has gone.
+    if [ -x "$idle" ]; then "$idle" alerts $$ & fi
 else
     rm -f "$bus_dir/org.freedesktop.Notifications.service"
 fi

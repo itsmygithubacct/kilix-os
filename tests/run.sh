@@ -168,6 +168,18 @@ sed -i 's/^KILIX_CHROME_NOTICES=1/KILIX_CHROME_NOTICES=0/' "$tmp/conf/chrome.con
 notify_session "$tmp/conf"
 [ ! -e "$entry" ] || fail "notification service offered while off"
 
+# Nothing the session leaves behind may hold cage's pipe once the engine has
+# gone, whichever shell /bin/sh is.
+printf '#!/bin/sh\nsleep 1\n' > "$tmp/slow-engine"; chmod +x "$tmp/slow-engine"
+for shell in sh bash; do
+    start=$(date +%s)
+    (env -i PATH="$tmp/fake:$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" KILIX_OS_CONF_DIR="$PWD/config" \
+        KILIX_OS_ENGINE="$tmp/slow-engine" KILIX_OS_BROKER="$tmp/broker" KILIX_OS_NOTIFY="$KILIX_OS_NOTIFY" \
+        KILIX_OS_IDLE="$PWD/session/kilix-os-idle" KILIX_OS_ALERT_SECONDS=1 "$shell" session/kilix-os-session 7> "$tmp/pipe" > /dev/null 2>&1 &)
+    timeout 9 cat "$tmp/pipe" > /dev/null || fail "$shell: the session holds inherited files"
+    [ $(($(date +%s) - start)) -le 4 ] || fail "$shell: the session let go too late"
+done
+
 # Battery and Wi-Fi messages, each once.
 mkdir -p "$tmp/sys/power_supply/BAT0" "$tmp/sys/net/wlan0/wireless" "$tmp/alib"
 printf '#!/bin/sh\necho "$*" >> "%s"\n' "$tmp/sent" > "$tmp/alib/kilix-os"; chmod +x "$tmp/alib/kilix-os"
