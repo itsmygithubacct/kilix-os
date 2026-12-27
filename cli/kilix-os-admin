@@ -13,19 +13,25 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from kilix_os import distro  # noqa: E402
+
 ROOT = os.environ.get("KILIX_OS_TEST_ROOT", "") if os.getuid() != 0 else ""
 LOGIND = "/etc/systemd/logind.conf.d/50-kilix-os.conf"
 WIFI_LINK = "/etc/udev/rules.d/80-kilix-os-wifi.rules"
 WIFI_RADIO = "/etc/NetworkManager/conf.d/80-kilix-os-wifi.conf"
+KEYBOARD = "/etc/kilix-os/keyboard.env"
 SUDOERS = "/etc/sudoers.d/kilix-os-nopasswd-"
 SETUP = "/usr/lib/kilix-os/kilix-os-setup"
 LID_KEYS = ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
             "HandlePowerKey")
 ACTIONS = ("ignore", "lock", "suspend", "hibernate", "poweroff")
-DESK_GROUPS = ("audio", "video", "plugdev", "netdev", "bluetooth")
 RECONFIGURE = ("tzdata", "keyboard-configuration", "locales")
-BASE = ("cage", "tmux", "network-manager", "polkitd", "pulseaudio-utils", "physlock", "python3-gi",
-        "swayidle", "plymouth", "plymouth-label")
+# what: how to list the choices, and how to set one
+REGION = {"timezone": ("timedatectl list-timezones", "timedatectl set-timezone"),
+          "keyboard": ("localectl list-keymaps", "localectl set-keymap"),
+          "language": ("localectl list-locales", "localectl set-locale")}
 ADDON_TOOLS = ("git", "make", "ca-certificates")
 
 
@@ -91,7 +97,7 @@ def autologin_user():
 
 
 def admins():
-    group = grp.getgrnam("sudo")
+    group = grp.getgrnam(distro.ADMINS)
     return {u.pw_name for u in pwd.getpwall()
             if u.pw_name in group.gr_mem or u.pw_gid == group.gr_gid}
 
@@ -168,9 +174,13 @@ def user_add(a):
         die(f"{a.user} exists already")
     except KeyError:
         pass
-    run("adduser", "--disabled-password", "--comment", "", a.user)
-    have = [g for g in DESK_GROUPS if any(x.gr_name == g for x in grp.getgrall())]
-    run("usermod", "-aG", ",".join(have), a.user)
+    if distro.FEDORA:
+        run("useradd", "--create-home", a.user)
+    else:
+        run("adduser", "--disabled-password", "--comment", "", a.user)
+    have = [g for g in distro.DESK_GROUPS if any(x.gr_name == g for x in grp.getgrall())]
+    if have:
+        run("usermod", "-aG", ",".join(have), a.user)
     if run("passwd", a.user, check=False).returncode:
         die(f"{a.user} was created but has no password yet, so it cannot log in")
 
@@ -193,12 +203,12 @@ def user_del(a):
 def user_admin(a):
     account(a.user)
     if a.state == "on":
-        run("usermod", "-aG", "sudo", a.user)
+        run("usermod", "-aG", distro.ADMINS, a.user)
     elif admins() == {a.user}:
         die(f"{a.user} is the only administrator")
     else:
         remove(SUDOERS + a.user)
-        run("gpasswd", "-d", a.user, "sudo")
+        run("gpasswd", "-d", a.user, distro.ADMINS)
 
 
 def password(a):
@@ -211,6 +221,8 @@ def hostname(a):
         die("use lower-case letters, digits and -")
     old = os.uname().nodename
     run("hostnamectl", "set-hostname", a.name)
+    if distro.FEDORA:
+        return    # systemd answers for the machine's own name there
     lines = read("/etc/hosts").splitlines()
     out, seen = [], False
     for line in lines:
@@ -223,19 +235,44 @@ def hostname(a):
     write("/etc/hosts", "\n".join(out) + "\n")
 
 
+def reconfigure(a):
+    if distro.FEDORA:
+        die("Fedora has no dpkg-reconfigure; use region")
+    run("dpkg-reconfigure", a.what)
+
+
+def region(a):
+    """Set the time zone, keyboard layout or language, where dpkg cannot."""
+    choices, change = (command.split() for command in REGION[a.what])
+    known = [a.value] if ROOT else subprocess.run(choices, capture_output=True, text=True).stdout.split()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@/+-]*", a.value) or a.value not in known:
+        die(f"not a known {a.what}: {a.value!r}")
+    run(*change, f"LANG={a.value}" if a.what == "language" else a.value)
+    if a.what == "keyboard":
+        # localectl looks up the layout for graphical programs; cage reads this file.
+        now = run("localectl", "status", capture_output=True, text=True).stdout
+        found = dict(re.findall(r"^\s*X11 (Layout|Model|Variant|Options): (\S+)$", now, re.M))
+        write(KEYBOARD, "# Written by kilix-os config.\n" + "".join(
+            f"XKB_DEFAULT_{k.upper()}={v}\n" for k, v in found.items() if v != "(unset)"))
+
+
 def packages(a):
+    if distro.FEDORA:
+        names = distro.BASE if a.what == "base" else ADDON_TOOLS
+        run("dnf", "upgrade", "--refresh") if a.what == "update" else \
+            run("dnf", "install", "--setopt=install_weak_deps=False", *names)
+        return
     if a.what == "update":
         run("apt-get", "update")
         run("apt-get", "upgrade")
         return
-    names = BASE if a.what == "base" else ADDON_TOOLS
+    names = distro.BASE if a.what == "base" else ADDON_TOOLS
     run("apt-get", "update")
     run("apt-get", "install", "--no-install-recommends", *names)
 
 
 def restore(a):
     """Put back the system settings of a kilix backup, after checking it again."""
-    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from kilix_os import backup  # noqa: PLC0415  only this verb needs it
     if ROOT:
         die("restore is not tested with a test root")
@@ -277,7 +314,8 @@ def main():
     verb("user-admin", user_admin, user, on_off)
     verb("password", password, user)
     verb("hostname", hostname, ("name", {}))
-    verb("reconfigure", lambda a: run("dpkg-reconfigure", a.what), ("what", {"choices": RECONFIGURE}))
+    verb("reconfigure", reconfigure, ("what", {"choices": RECONFIGURE}))
+    verb("region", region, ("what", {"choices": tuple(REGION)}), ("value", {}))
     verb("packages", packages, ("what", {"choices": ("base", "addon-tools", "update")}))
     verb("restore", restore, ("archive", {}))
     a = p.parse_args()

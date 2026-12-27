@@ -74,7 +74,7 @@ def users():
 def has_password(name=USER):
     """True, False, or None when only root may look."""
     state = out("passwd", "-S", name).split()
-    return state[1] == "P" if len(state) > 1 else None
+    return state[1] in ("P", "PS") if len(state) > 1 else None
 
 
 def session():

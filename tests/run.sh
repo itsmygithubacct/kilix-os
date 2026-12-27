@@ -9,10 +9,13 @@ has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"
 
 python3 -B tests/test_cli.py
 for f in install.sh session/kilix-os-session cli/kilix cli/kilix-os-volume tests/run.sh; do sh -n "$f"; done
-for f in session/kilix-os-idle packaging/build.sh packaging/build-inside.sh; do bash -n "$f"; done
+for f in session/kilix-os-idle packaging/build.sh packaging/build-inside.sh packaging/fedora/*.sh; do bash -n "$f"; done
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -x install.sh cli/kilix cli/kilix-os-volume session/* tests/run.sh packaging/*.sh
+    shellcheck -x install.sh cli/kilix cli/kilix-os-volume session/* tests/run.sh packaging/*.sh packaging/fedora/*.sh
 fi
+# Results must not depend on the system the tests run on.
+export KILIX_OS_RELEASE_FILE="$tmp/os-release"
+echo 'ID=debian' > "$KILIX_OS_RELEASE_FILE"
 
 # A stand-in engine that prints its arguments and the environment it was given.
 cat > "$tmp/engine" <<'SH'
@@ -231,6 +234,18 @@ has "missing  nmtui, from the package network-manager"
 for c in tmux tb nmtui; do printf '#!/bin/sh\n' > "$tmp/bin/$c"; chmod +x "$tmp/bin/$c"; done
 PATH="$tmp/bin" /bin/sh ./install.sh check > "$tmp/out" || :
 has "ok       tmux"; has "ok       tb"; has "ok       nmtui"
+
+# On Fedora: its own PAM file and package names.
+printf 'ID=fedora\nVERSION_ID=45\n' > "$KILIX_OS_RELEASE_FILE"
+rm "$tmp/bin/nmtui"
+PATH="$tmp/bin" /bin/sh ./install.sh check > "$tmp/out" || :
+has "ok       Fedora 45"; has "missing  nmtui, from the package NetworkManager-tui"
+DESTDIR="$tmp/fedora" ./install.sh install > /dev/null
+grep -q pam_selinux.so "$tmp/fedora/etc/pam.d/kilix-os" || fail "Fedora needs its own PAM file"
+! grep -q '^@include' "$tmp/fedora/etc/pam.d/kilix-os" || fail "@include is Debian's"
+echo 'ID=debian' > "$KILIX_OS_RELEASE_FILE"
+DESTDIR="$tmp/debian" ./install.sh install > /dev/null
+cmp -s pam/kilix-os "$tmp/debian/etc/pam.d/kilix-os" || fail "Debian's PAM file"
 
 rc=0; ./install.sh bogus > /dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "unknown command exit status $rc"

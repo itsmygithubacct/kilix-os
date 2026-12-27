@@ -27,7 +27,7 @@ FILE_MAX = 1 << 20
 TOTAL_MAX = 8 << 20
 MEMBERS_MAX = 200
 SYSTEM = ("/etc/kilix-os/chrome.conf", "/etc/kilix-os/kilix.conf", "/etc/kilix-os/session.conf",
-          "/etc/kilix-os/voice.json", "/etc/systemd/logind.conf.d/50-kilix-os.conf",
+          "/etc/kilix-os/voice.json", "/etc/kilix-os/keyboard.env", "/etc/systemd/logind.conf.d/50-kilix-os.conf",
           "/etc/udev/rules.d/80-kilix-os-wifi.rules", "/etc/NetworkManager/conf.d/80-kilix-os-wifi.conf")
 USER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}")
 

@@ -20,6 +20,14 @@ terminfo=/etc/terminfo/x/xterm-kitty
 terminfo_link=/usr/lib/kilix/engine/share/terminfo/x/xterm-kitty
 theme=/usr/share/plymouth/themes/kilix-os
 grub_part=/etc/default/grub.d/kilix-os.cfg
+# Fedora: exists when "splash on" had to add rhgb to the kernel command line.
+rhgb_mark=/var/lib/kilix-os/added-rhgb
+# shellcheck source=/dev/null
+release=$(. "${KILIX_OS_RELEASE_FILE:-/etc/os-release}" && echo "${ID:-?} ${VERSION_ID:-?}")
+case "$release" in
+    'fedora '*) fedora=1 ;;
+    *) fedora=0 ;;
+esac
 
 die() { echo "kilix-os: $*" >&2; exit 1; }
 usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; }
@@ -33,19 +41,28 @@ enabled_units() {
     return 0
 }
 
+# The unit that asks for a name and password on tty1: Fedora can use kmscon.
+tty1_login() {
+    case "$(readlink /etc/systemd/system/autovt@.service)" in
+        */kmsconvt@.service) echo kmsconvt@tty1.service ;;
+        *) echo getty@tty1.service ;;
+    esac
+}
+
 check() {
     bad=0
-    # shellcheck source=/dev/null
-    release=$(. /etc/os-release && echo "${ID:-?} ${VERSION_ID:-?}")
+    if [ "$fedora" = 1 ]; then nm=NetworkManager-tui gi=python3-gobject-base
+    else nm=network-manager gi=python3-gi; fi
     case "$release" in
         'debian 13') echo "ok       Debian 13" ;;
-        *) echo "warning  built for Debian 13, this is $release" ;;
+        'fedora 45') echo "ok       Fedora 45" ;;
+        *) echo "warning  built for Debian 13 and Fedora 45, this is $release" ;;
     esac
     for path in /usr/bin/cage /usr/lib/kilix/engine/bin/kitty; do
         if [ -x "$path" ]; then echo "ok       $path"
         else echo "missing  $path"; bad=1; fi
     done
-    for need in python3:python3 tmux:tmux tb:tmux-cli nmtui:network-manager \
+    for need in python3:python3 tmux:tmux tb:tmux-cli nmtui:$nm \
         physlock:physlock swayidle:swayidle plebian-model-sizer:plebian-model-sizer; do
         if command -v "${need%%:*}" >/dev/null 2>&1; then echo "ok       ${need%%:*}"
         else echo "missing  ${need%%:*}, from the package ${need#*:}"; bad=1; fi
@@ -70,7 +87,7 @@ check() {
     optional kilix-temps kilix-tools "kilix temps, memory and switch"
     optional pactl pulseaudio-utils "sound"
     if python3 -Ic 'import gi' 2>/dev/null; then echo "ok       notifications"
-    else echo "warning  notifications need the package python3-gi"; fi
+    else echo "warning  notifications need the package $gi"; fi
     optional kilix-voiced kilix-dictation "dictation and reading aloud"
     if [ -x /usr/lib/kilix-ask/pty ]; then echo "ok       kilix pty, pane commands and pane logs"
     else echo "warning  kilix pty, pane commands and pane logs need the package kilix-ask"; fi
@@ -111,7 +128,8 @@ install_files() {
     install -m 0644 "$here/assets/widgets.ksym" "$dest/usr/share/kilix-os/"
     install -m 0755 "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
     install -m 0644 "$here/systemd/kilix-os@.service" "$dest/usr/lib/systemd/system/"
-    install -m 0644 "$here/pam/kilix-os" "$dest/etc/pam.d/kilix-os"
+    if [ "$fedora" = 1 ]; then pam=$here/pam/kilix-os.fedora; else pam=$here/pam/kilix-os; fi
+    install -m 0644 "$pam" "$dest/etc/pam.d/kilix-os"
     install -m 0644 "$here"/plymouth/kilix-os/* "$dest$theme/"
     # A copy of the settings as shipped tells an unedited file, which an upgrade
     # replaces, from one you changed, which it keeps.
@@ -128,6 +146,11 @@ install_files() {
         fi
         install -m 0644 "$here/config/$name" "$shipped/$name"
     done
+    # Files unpacked elsewhere and copied may carry the wrong SELinux label.
+    if [ -z "$dest" ] && command -v restorecon >/dev/null 2>&1; then
+        restorecon -RF /usr/lib/kilix-os /usr/share/kilix-os /etc/kilix-os /etc/pam.d/kilix-os \
+            /usr/lib/systemd/system/kilix-os@.service "$theme" "${terminfo%/*}"
+    fi
     [ -n "$dest" ] || systemctl daemon-reload
     echo "installed; autologin is unchanged"
 }
@@ -150,6 +173,7 @@ enable_user() {
     for old in $(enabled_units); do systemctl disable "$old"; done
     # Both want tty1. The unit's OnFailure can still start the disabled getty.
     systemctl disable getty@tty1.service
+    [ "$(tty1_login)" = getty@tty1.service ] || systemctl disable "$(tty1_login)"
     systemctl enable "$unit$user.service"
     echo "enabled for $user from the next boot"
     echo "to switch now: systemctl start $unit$user.service"
@@ -159,13 +183,47 @@ disable_all() {
     need_root
     [ -z "$dest" ] || return 0
     for old in $(enabled_units); do systemctl disable "$old"; done
-    systemctl enable getty@tty1.service
+    systemctl enable "$(tty1_login)"
     echo "tty1 is a text login from the next boot"
+}
+
+splash_is_on() {
+    if [ "$fedora" = 1 ]; then grep -qx 'Theme=kilix-os' /etc/plymouth/plymouthd.conf 2>/dev/null
+    else [ -e "$grub_part" ]; fi
+}
+
+# Fedora keeps kernel arguments with grubby, and dracut builds the start-up files.
+fedora_splash() {
+    case "${1:-}" in
+        on)
+            for need in /usr/sbin/plymouth-set-default-theme /usr/lib64/plymouth/script.so /usr/lib64/plymouth/label-pango.so; do
+                [ -e "$need" ] || die "install plymouth-scripts, plymouth-plugin-script and plymouth-plugin-label first"
+            done
+            [ -e "$theme/kilix-os.plymouth" ] || die "run install first"
+            plymouth-set-default-theme kilix-os
+            if ! grubby --info=DEFAULT | grep -qE '^args=.*[" ](rhgb|splash)[" ]'; then
+                grubby --update-kernel=ALL --args=rhgb
+                install -d "${rhgb_mark%/*}"
+                : > "$rhgb_mark"
+            fi ;;
+        off)
+            plymouth-set-default-theme --reset
+            if [ -e "$rhgb_mark" ]; then
+                grubby --update-kernel=ALL --remove-args=rhgb
+                rm -f "$rhgb_mark"
+                rmdir "${rhgb_mark%/*}" 2>/dev/null || :
+            fi ;;
+        *) die "splash needs on or off" ;;
+    esac
+    # Only the kernel that starts next; the older ones stay as they were.
+    kernel=$(grubby --default-kernel)
+    dracut --force --kver "${kernel##*/vmlinuz-}"
 }
 
 set_splash() {
     need_root
     [ -z "$dest" ] || die "splash does not support DESTDIR"
+    if [ "$fedora" = 1 ]; then fedora_splash "$@"; return; fi
     case "${1:-}" in
         on)
             command -v plymouth-set-default-theme >/dev/null 2>&1 \
@@ -194,7 +252,7 @@ set_splash() {
 uninstall_files() {
     need_root
     disable_all
-    if [ -z "$dest" ] && [ -e "$grub_part" ]; then set_splash off; fi
+    if [ -z "$dest" ] && splash_is_on; then set_splash off; fi
     [ "$(readlink "$dest/usr/bin/kilix")" != "$kilix_link" ] || rm -f "$dest/usr/bin/kilix"
     if [ "$(readlink "$dest$terminfo")" = "$terminfo_link" ]; then
         rm -f "$dest$terminfo"

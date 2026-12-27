@@ -31,9 +31,11 @@ class Admin(unittest.TestCase):
         self.root = pathlib.Path(self.dir.name)
         (self.root / "etc").mkdir()
 
-    def admin(self, *args):
-        return subprocess.run([sys.executable, TOP / "cli/kilix-os-admin", *args], text=True,
-                              capture_output=True, env={**os.environ, "KILIX_OS_TEST_ROOT": self.dir.name})
+    def admin(self, *args, system="debian"):
+        release = self.root / "os-release"
+        release.write_text(f"ID={system}\n")
+        return subprocess.run([sys.executable, TOP / "cli/kilix-os-admin", *args], text=True, capture_output=True,
+                              env={**os.environ, "KILIX_OS_TEST_ROOT": self.dir.name, "KILIX_OS_RELEASE_FILE": str(release)})
 
     def test_power_keeps_the_other_settings(self):
         self.assertEqual(self.admin("power", "HandleLidSwitch", "lock").returncode, 0)
@@ -68,6 +70,26 @@ class Admin(unittest.TestCase):
         (self.root / "etc/hosts").write_text("127.0.0.1\tlocalhost\n")
         self.assertEqual(self.admin("hostname", "small-pc").returncode, 0)
         self.assertEqual((self.root / "etc/hosts").read_text(), "127.0.0.1\tlocalhost\n127.0.1.1\tsmall-pc\n")
+
+    def test_commands_of_each_system(self):
+        for system_id, args, wanted in (
+                ("debian", ("packages", "addon-tools"), "apt-get install --no-install-recommends git"),
+                ("debian", ("packages", "base"), " physlock "),
+                ("debian", ("reconfigure", "tzdata"), "dpkg-reconfigure tzdata"),
+                ("fedora", ("packages", "update"), "dnf upgrade --refresh"),
+                ("fedora", ("packages", "base"), " NetworkManager-tui "),
+                ("fedora", ("region", "timezone", "Europe/Oslo"), "timedatectl set-timezone Europe/Oslo"),
+                ("fedora", ("region", "language", "nb_NO.UTF-8"), "localectl set-locale LANG=nb_NO.UTF-8")):
+            with self.subTest(args, system=system_id):
+                done = self.admin(*args, system=system_id)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn(wanted, done.stdout)
+        # Fedora has no physlock package, no dpkg and no 127.0.1.1 line.
+        self.assertNotIn("physlock", self.admin("packages", "base", system="fedora").stdout)
+        self.assertNotEqual(self.admin("reconfigure", "tzdata", system="fedora").returncode, 0)
+        self.assertNotEqual(self.admin("region", "timezone", "a b", system="fedora").returncode, 0)
+        self.assertEqual(self.admin("hostname", "small-pc", system="fedora").returncode, 0)
+        self.assertFalse((self.root / "etc/hosts").exists())
 
 
 class Idle(unittest.TestCase):

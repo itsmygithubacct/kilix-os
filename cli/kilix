@@ -55,7 +55,8 @@ kitten=${KILIX_OS_KITTEN:-/usr/lib/kilix/engine/bin/kitten}
 from_kilix=${KILIX_OS_FROM_KILIX:-/usr/lib/kilix-ask}
 tools() {
     command -v "$1" > /dev/null && return 0
-    echo "kilix: $1 is in the package kilix-tools: sudo apt install kilix-tools" >&2
+    if [ -x /usr/bin/dnf ]; then echo "kilix: $1 is in the package kilix-tools, from the kilix-os release" >&2
+    else echo "kilix: $1 is in the package kilix-tools: sudo apt install kilix-tools" >&2; fi
     exit 1
 }
 

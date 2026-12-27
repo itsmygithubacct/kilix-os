@@ -1,0 +1,12 @@
+#%PAM-1.0
+# PAM service for the kilix-os autologin unit. There is no password prompt:
+# enabling the unit is the decision to log this user in at boot.
+auth     required  pam_permit.so
+account  include   system-auth
+# Without pam_selinux the session would keep the service's own SELinux domain.
+session  required  pam_selinux.so close
+session  required  pam_selinux.so nottys open
+session  required  pam_loginuid.so
+session  optional  pam_keyinit.so force revoke
+session  required  pam_namespace.so
+session  include   system-auth

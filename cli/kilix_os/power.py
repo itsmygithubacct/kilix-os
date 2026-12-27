@@ -3,7 +3,7 @@ import glob
 import os
 import subprocess
 
-from . import system
+from . import distro, system
 from .ui import Row
 
 CONF = f"{system.DATA}/power.conf"
@@ -52,6 +52,8 @@ def wifi():
 
 def lock_problem():
     """Why locking would be wrong now, or "" when it is fine."""
+    if distro.FEDORA and not system.have("physlock"):
+        return "Install physlock first. It comes with the kilix-os release."
     if not (system.have("physlock") and system.have("swayidle")):
         return "Install physlock and swayidle first: kilix-os config, Packages."
     if system.has_password() is False:

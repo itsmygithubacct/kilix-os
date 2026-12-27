@@ -3,18 +3,17 @@ import glob
 import os
 import socket
 
-from . import addons, extras, notices, power, sizer, system
+from . import addons, distro, extras, notices, power, sizer, system
 from .ui import Row
 
 REMOTE = f"{system.DATA}/remote-control"
 # command, Debian package, purpose
 BASE = [("/usr/bin/cage", "cage", "shows Kilix full-screen"),
         ("/usr/bin/tmux", "tmux", "terminal sessions"),
-        ("/usr/bin/nmtui", "network-manager", "Wi-Fi and networks"),
+        ("/usr/bin/nmtui", distro.package("network-manager"), "Wi-Fi and networks"),
         ("/usr/bin/pactl", "pulseaudio-utils", "volume"),
-        ("/usr/bin/physlock", "physlock", "screen lock"),
         ("/usr/bin/swayidle", "swayidle", "idle lock and sleep"),
-        ("/usr/lib/python3/dist-packages/gi/__init__.py", "python3-gi", "notifications"),
+        (distro.GI, distro.package("python3-gi"), "notifications"),
         ("/usr/sbin/plymouthd", "plymouth", "boot picture")]
 KILIX = [("/usr/lib/kilix/engine/bin/kitty", "kilix-engine", "the terminal"),
          ("/usr/lib/kilix/native/kitty-pty-broker", "kilix-native", "keeps shells alive"),
@@ -25,6 +24,8 @@ KILIX = [("/usr/lib/kilix/engine/bin/kitty", "kilix-engine", "the terminal"),
          ("/usr/share/kilix-needle/kilix-needle", "kilix-needle", "kilix ask: plans and actions"),
          ("/usr/share/kilix-content", "kilix-content", "add-ons"),
          ("/usr/bin/plebian-model-sizer", "plebian-model-sizer", "the model sizer")]
+# Fedora has no physlock of its own, so the release carries one.
+(KILIX if distro.FEDORA else BASE).append(("/usr/bin/physlock", "physlock", "screen lock"))
 ROOT_WARNING = ["Together, automatic login and sudo without a password give full control of this",
                 "machine to anyone who can reach the keyboard. No password stands in the way."]
 
@@ -70,7 +71,7 @@ def login_rows():
                 args.append("--accept-autologin")
         system.admin(screen, *args)
 
-    splash = os.path.exists("/etc/default/grub.d/kilix-os.cfg")
+    splash = distro.splash_on()
 
     def set_splash(screen):
         system.admin(screen, "splash", "off" if splash else "on", pause=True)
@@ -82,14 +83,14 @@ def login_rows():
 def user_rows():
     def one(name):
         groups = system.groups_of(name)
-        state = "administrator" if "sudo" in groups else "ordinary user"
+        state = "administrator" if distro.ADMINS in groups else "ordinary user"
         return Row(name, state + (", logs in automatically" if name == system.autologin_user() else ""),
                    page(f"User {name}", lambda: details(name)))
 
     def details(name):
         if name not in system.users():
             return [Row("This user is gone")]
-        admin = "sudo" in system.groups_of(name)
+        admin = distro.ADMINS in system.groups_of(name)
 
         def password(screen):
             if name == system.USER:
@@ -145,8 +146,36 @@ def network_rows():
         Row("Machine name", socket.gethostname(), name)]
 
 
+def region_choice(what, title, choices, current, done):
+    """Search a long list of names, then pick one."""
+    def change(screen):
+        word = screen.ask(title, "Part of the name, or * for all:")
+        if not word:
+            return
+        names = [n for n in system.out(*choices).split() if word == "*" or word.lower() in n.lower()]
+        if not names:
+            screen.status = f"Nothing matches {word}."
+            return
+        value = screen.choose(title, [(n, n) for n in names], current)
+        if value:
+            system.admin(screen, "region", what, value, done=done)
+    return change
+
+
+def fedora_region_rows(zone):
+    keyboard = system.settings("/etc/vconsole.conf").get("KEYMAP", "").strip('"')
+    language = system.settings("/etc/locale.conf").get("LANG", "").strip('"')
+    later = "Saved. It applies from the next start."
+    return [Row("Time zone", zone, region_choice("timezone", "Time zone", ("timedatectl", "list-timezones"), zone, "Saved.")),
+            Row("Keyboard layout", keyboard, region_choice("keyboard", "Keyboard layout", ("localectl", "list-keymaps"), keyboard, later)),
+            Row("Language", language, region_choice("language", "Language", ("localectl", "list-locales"), language, later),
+                "Lists the languages that are installed. Others are in the langpacks packages.")]
+
+
 def region_rows():
     zone = os.path.realpath("/etc/localtime").partition("zoneinfo/")[2]
+    if distro.FEDORA:
+        return fedora_region_rows(zone)
     keyboard = system.settings("/etc/default/keyboard")
     locale = system.settings("/etc/default/locale") or system.settings("/etc/locale.conf")
 
@@ -166,10 +195,10 @@ def package_rows():
 
     def update(screen):
         system.admin(screen, "packages", "update", pause=True)
-    rows = [Row("Update Debian packages", "", update, "Runs apt upgrade, which lists the changes and asks first."),
+    rows = [Row(f"Update {distro.NAME} packages", "", update, f"Runs {distro.UPDATE}, which lists the changes and asks first."),
             Row("Install missing base packages", ", ".join(missing) or "nothing is missing", fix if missing else None),
             Row("")]
-    for title, group in (("From Debian", BASE), ("From the kilix-os release", KILIX)):
+    for title, group in ((f"From {distro.NAME}", BASE), ("From the kilix-os release", KILIX)):
         rows.append(Row(title))
         rows += [Row(f"  {p}", ("installed" if os.path.exists(path) else "missing") + f"   {use}")
                  for path, p, use in group]

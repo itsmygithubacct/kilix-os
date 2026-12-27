@@ -77,6 +77,13 @@ fi
 # The entry is in the runtime directory, so other desktops never see it.
 bus_dir="${XDG_RUNTIME_DIR:-/nonexistent}/dbus-1/services"
 service=${KILIX_OS_NOTIFY:-/usr/lib/kilix-os/kilix-os-notify-service}
+# Debian's dbus-daemon makes the directory and watches it. Fedora's dbus-broker
+# reads it, but does not make it and must be told to look again.
+broker_bus=0
+if [ -x /usr/bin/dbus-broker-launch ] && [ -d "${XDG_RUNTIME_DIR:-/nonexistent}" ]; then
+    broker_bus=1
+    mkdir -p "$bus_dir"
+fi
 if grep -q '^KILIX_CHROME_NOTICES=1' "$conf_dir/chrome.conf" 2> /dev/null \
     && [ -x "$service" ] && [ -d "$bus_dir" ] && python3 -Ic 'import gi' 2> /dev/null; then
     printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=%s\n' "$service" \
@@ -84,6 +91,10 @@ if grep -q '^KILIX_CHROME_NOTICES=1' "$conf_dir/chrome.conf" 2> /dev/null \
     [ ! -x "$idle" ] || "$idle" alerts $$ &
 else
     rm -f "$bus_dir/org.freedesktop.Notifications.service"
+fi
+if [ "$broker_bus" = 1 ]; then
+    timeout 5 busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus ReloadConfig > /dev/null 2>&1 || :
 fi
 
 # Recording of pane output, when the user turned it on with kilix transcript on.
