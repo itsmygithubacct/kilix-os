@@ -1,13 +1,13 @@
 # kilix-os
 
-A bare-bones Debian session that boots straight into
+A bare-bones Debian or Fedora session that boots straight into
 [Kilix](https://github.com/itsmygithubacct/kilix#readme) and runs nothing else.
 It is meant for old laptops and other machines with little memory or storage.
 
 ![A kilix-os screen: one page across the top bar, the status widgets, and the volume card](docs/session.png)
 
 **Status:** 0.7.2. There is no installer image: kilix-os is
-a small set of files added to an existing Debian 13 system.
+a small set of files added to an existing Debian 13 or Fedora 45 system.
 
 ## What it does
 
@@ -45,11 +45,13 @@ system. kilix-os shares its terminal and leaves out the rest.
 | Voice | dictation with one small English model, read-aloud with eSpeak | a choice of models for both |
 | Games, app catalog | no | yes |
 | Telemetry sampler and session logs | off | on |
-| Install | files on an existing Debian 13 | installer ISO |
+| Install | files on an existing Debian 13 or Fedora 45 | installer ISO |
 
 ## Install
 
-You need Debian 13 on AMD64 and a working display driver with OpenGL 3.3.
+You need Debian 13 or Fedora 45 on AMD64 and a working display driver with OpenGL 3.3.
+
+### Debian 13
 
 Download the ten `.deb` files, `SHA256SUMS` and the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases) into one
 directory, then check and install them there:
@@ -97,6 +99,38 @@ sudo ./install.sh splash on     # or: splash off
 
 `sudo ./install.sh disable` restores the text login, and `uninstall` also
 removes the boot picture and the files. Settings in `/etc/kilix-os` are kept.
+
+### Fedora 45
+
+The Fedora packages are not on the Releases page yet: build them as described
+under [Development](#development). There are eleven, because Fedora has no
+`physlock` of its own. In the directory that holds them:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo dnf install --setopt=install_weak_deps=False $(ls *.rpm | grep -v '\.src\.rpm$') \
+    cage swayidle tmux NetworkManager-tui polkit mesa-dri-drivers \
+    dejavu-sans-mono-fonts dejavu-sans-fonts python3-gobject-base \
+    pipewire pipewire-pulseaudio wireplumber pulseaudio-utils alsa-ucm
+```
+
+Then run the same `install.sh` commands as on Debian. For the boot picture,
+first install `plymouth-scripts`, `plymouth-plugin-script` and
+`plymouth-plugin-label`; `splash on` rebuilds the start-up files of the newest
+kernel with dracut, and later kernels get the picture by themselves.
+
+What is different on Fedora:
+
+- The session works with SELinux enforcing. It runs in the same domain as any
+  other login of the user.
+- `enable` turns off Fedora's `kmsconvt@tty1` as well as `getty@tty1`, and
+  `disable` brings back the one Fedora uses. The other consoles keep theirs.
+- Administrators are in the group `wheel`.
+- `kilix-os config` sets the time zone, keyboard and language with `timedatectl`
+  and `localectl`. The keyboard layout is also written to
+  `/etc/kilix-os/keyboard.env`, so that Kilix uses it.
+- The engine is built for Fedora 45's Python 3.15. `dnf` will not let a newer
+  Fedora with another Python replace it silently: rebuild the packages first.
 
 ### Autologin and security
 
@@ -244,6 +278,7 @@ A right-click on any widget but volume opens `kilix-os config`. Hide a widget in
 | `/etc/kilix-os/chrome.conf` | which buttons and status items are shown |
 | `/etc/kilix-os/voice.json` | how long the voice service stays after use |
 | `/etc/kilix-os/session.conf` | persistent panes and their memory limit |
+| `/etc/kilix-os/keyboard.env` | the keyboard layout, written by `kilix-os config` on Fedora |
 | `~/.local/gpu_terminal/kilix-os/kilix.conf` | your own engine settings, read last |
 | `~/.local/gpu_terminal/kilix-os/power.conf` | your lock and sleep times, written by `kilix-os power-management` |
 | `~/.local/gpu_terminal/kilix-os/font-size` | the text size, written by `kilix font-size` |
@@ -277,6 +312,11 @@ The boot picture's sources are in [art/](art/README.md).
 [packaging/pins.env](packaging/pins.env). It adds one
 [engine patch](packaging/patches/drawn-symbols.patch).
 
+`packaging/fedora/build.sh RELEASEDIR OUTDIR` builds the Fedora 45 packages in a
+Fedora container. It takes the source packages of a Debian build or release from
+`RELEASEDIR`, after checking them against its `SHA256SUMS`, so both systems run
+the same code. The spec files are in [packaging/fedora/specs](packaging/fedora/specs).
+
 The widget symbols are finished drawings in `assets/widgets.ksym`, made once by
 [Neuronte](https://github.com/itsmygithubacct/neuronte-v2) with
 `art/symbols/draw.py`. Neuronte itself is not installed.
@@ -288,4 +328,5 @@ the GPL version 3, and so are the voice service and the direct answers of `kilix
 include their code, apart from the engine patch in `packaging/patches` and
 `packaging/kilix-ask/answer.py`, which are under the GPL version 3. Each release carries the matching source packages.
 The Vosk library and speech model, by Alpha Cephei, are under the Apache license
-2.0. eSpeak NG comes from Debian. The boot picture is original artwork under the MIT license.
+2.0. eSpeak NG comes from Debian or Fedora. The Fedora build of `physlock` is
+under the GPL version 2 or later. The boot picture is original artwork under the MIT license.

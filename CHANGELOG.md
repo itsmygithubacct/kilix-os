@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fedora 45: packages, `install.sh`, the boot picture and the settings screens
+  work there too, with SELinux enforcing. Debian packages are unchanged.
+- The session no longer waits up to 20 seconds to restart after an engine crash
+  when `/bin/sh` is bash.
+
 ## 0.7.2
 
 - The terminal type `xterm-kitty` is installed for the whole system, so `tmux`
