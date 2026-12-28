@@ -99,6 +99,12 @@ if [ "$broker_bus" = 1 ]; then
         org.freedesktop.DBus ReloadConfig > /dev/null 2>&1 || :
 fi
 
+# PipeWire waits for its first use, and there is no microphone until it runs:
+# the first dictation after a start would hear nothing. So use it now.
+if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/pulse/native" ] && command -v pactl > /dev/null 2>&1; then
+    ( timeout 10 pactl info > /dev/null 2>&1 & )
+fi
+
 # Recording of pane output, when the user turned it on with kilix transcript on.
 if [ -e "$data/transcripts" ]; then
     KITTY_PTY_BROKER_TRANSCRIPT_DIR="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix/state/transcripts"

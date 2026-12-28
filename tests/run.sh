@@ -201,6 +201,16 @@ for shell in sh bash; do
     [ $(($(date +%s) - start)) -le 4 ] || fail "$shell: the session let go too late"
 done
 
+# The sound system is started with the session, where there is one.
+printf '#!/bin/sh\necho "$*" > "%s"\n' "$tmp/pactl-called" > "$tmp/bin-pactl"; chmod +x "$tmp/bin-pactl"
+mkdir -p "$tmp/sound"; ln -s "$tmp/bin-pactl" "$tmp/sound/pactl"
+PATH="$tmp/sound:$PATH" session "$PWD/config"; sleep 0.3
+[ ! -e "$tmp/pactl-called" ] || fail "sound used without a sound system"
+mkdir -p "$tmp/run/pulse"
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/run/pulse/native"
+PATH="$tmp/sound:$PATH" session "$PWD/config"; sleep 0.3
+[ "$(cat "$tmp/pactl-called")" = info ] || fail "the sound system was not started"
+
 # Battery and Wi-Fi messages, each once.
 mkdir -p "$tmp/sys/power_supply/BAT0" "$tmp/sys/net/wlan0/wireless" "$tmp/alib"
 printf '#!/bin/sh\necho "$*" >> "%s"\n' "$tmp/sent" > "$tmp/alib/kilix-os"; chmod +x "$tmp/alib/kilix-os"

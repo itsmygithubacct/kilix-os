@@ -6,6 +6,8 @@
   work there too, with SELinux enforcing.
 - Kilix uses the keyboard layout of the system, whether the installer or
   `kilix-os config` set it. Until now it always had a US layout.
+- The first dictation after a start works with PipeWire. It heard nothing,
+  because the microphone was not there yet.
 - The session no longer waits up to 20 seconds to restart after an engine crash
   when `/bin/sh` is bash.
 - The source package of `kilix-dictation` holds the Vosk library, which was
