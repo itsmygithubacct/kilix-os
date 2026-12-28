@@ -102,9 +102,10 @@ removes the boot picture and the files. Settings in `/etc/kilix-os` are kept.
 
 ### Fedora 45
 
-The Fedora packages are not on the Releases page yet: build them as described
-under [Development](#development). There are eleven, because Fedora has no
-`physlock` of its own. In the directory that holds them:
+Download the eleven `.rpm` files that do not end in `.src.rpm`, `SHA256SUMS` and
+the kilix-os source archive from the [Releases page](https://github.com/itsmygithubacct/kilix-os/releases)
+into one directory. There is one more than for Debian, because Fedora has no
+`physlock` of its own. Then check and install them there:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -127,8 +128,7 @@ What is different on Fedora:
   `disable` brings back the one Fedora uses. The other consoles keep theirs.
 - Administrators are in the group `wheel`.
 - `kilix-os config` sets the time zone, keyboard and language with `timedatectl`
-  and `localectl`. The keyboard layout is also written to
-  `/etc/kilix-os/keyboard.env`, so that Kilix uses it.
+  and `localectl`.
 - The engine is built for Fedora 45's Python 3.15. `dnf` will not let a newer
   Fedora with another Python replace it silently: rebuild the packages first.
 
@@ -278,7 +278,7 @@ A right-click on any widget but volume opens `kilix-os config`. Hide a widget in
 | `/etc/kilix-os/chrome.conf` | which buttons and status items are shown |
 | `/etc/kilix-os/voice.json` | how long the voice service stays after use |
 | `/etc/kilix-os/session.conf` | persistent panes and their memory limit |
-| `/etc/kilix-os/keyboard.env` | the keyboard layout, written by `kilix-os config` on Fedora |
+| `/etc/default/keyboard` (Debian), `/etc/vconsole.conf` (Fedora) | the keyboard layout, read when Kilix starts; `kilix-os config` changes it |
 | `~/.local/gpu_terminal/kilix-os/kilix.conf` | your own engine settings, read last |
 | `~/.local/gpu_terminal/kilix-os/power.conf` | your lock and sleep times, written by `kilix-os power-management` |
 | `~/.local/gpu_terminal/kilix-os/font-size` | the text size, written by `kilix font-size` |

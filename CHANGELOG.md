@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Fedora 45: packages, `install.sh`, the boot picture and the settings screens
-  work there too, with SELinux enforcing. Debian packages are unchanged.
+  work there too, with SELinux enforcing.
+- Kilix uses the keyboard layout of the system, whether the installer or
+  `kilix-os config` set it. Until now it always had a US layout.
 - The session no longer waits up to 20 seconds to restart after an engine crash
   when `/bin/sh` is bash.
+- The source package of `kilix-dictation` holds the Vosk library, which was
+  missing. The other Debian packages are the same as in 0.7.2.
 
 ## 0.7.2
 
