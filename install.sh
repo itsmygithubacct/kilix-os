@@ -126,7 +126,7 @@ install_files() {
     rm -f "$dest/usr/lib/kilix-os/kilix-remote"
     install -m 0644 "$here/VERSION" "$dest/usr/share/kilix-os/"
     install -m 0644 "$here/assets/widgets.ksym" "$dest/usr/share/kilix-os/"
-    install -m 0755 "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
+    install -m 0755 "$here/session/kilix-os-start" "$here/session/kilix-os-session" "$dest/usr/lib/kilix-os/"
     install -m 0644 "$here/systemd/kilix-os@.service" "$dest/usr/lib/systemd/system/"
     if [ "$fedora" = 1 ]; then pam=$here/pam/kilix-os.fedora; else pam=$here/pam/kilix-os; fi
     install -m 0644 "$pam" "$dest/etc/pam.d/kilix-os"

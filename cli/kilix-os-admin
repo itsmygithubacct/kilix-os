@@ -21,7 +21,6 @@ ROOT = os.environ.get("KILIX_OS_TEST_ROOT", "") if os.getuid() != 0 else ""
 LOGIND = "/etc/systemd/logind.conf.d/50-kilix-os.conf"
 WIFI_LINK = "/etc/udev/rules.d/80-kilix-os-wifi.rules"
 WIFI_RADIO = "/etc/NetworkManager/conf.d/80-kilix-os-wifi.conf"
-KEYBOARD = "/etc/kilix-os/keyboard.env"
 SUDOERS = "/etc/sudoers.d/kilix-os-nopasswd-"
 SETUP = "/usr/lib/kilix-os/kilix-os-setup"
 LID_KEYS = ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
@@ -248,12 +247,6 @@ def region(a):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@/+-]*", a.value) or a.value not in known:
         die(f"not a known {a.what}: {a.value!r}")
     run(*change, f"LANG={a.value}" if a.what == "language" else a.value)
-    if a.what == "keyboard":
-        # localectl looks up the layout for graphical programs; cage reads this file.
-        now = run("localectl", "status", capture_output=True, text=True).stdout
-        found = dict(re.findall(r"^\s*X11 (Layout|Model|Variant|Options): (\S+)$", now, re.M))
-        write(KEYBOARD, "# Written by kilix-os config.\n" + "".join(
-            f"XKB_DEFAULT_{k.upper()}={v}\n" for k, v in found.items() if v != "(unset)"))
 
 
 def packages(a):

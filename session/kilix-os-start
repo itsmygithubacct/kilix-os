@@ -1,0 +1,22 @@
+#!/bin/sh
+# Start cage, which owns the screen, with the keyboard layout of this system.
+# Runs as the logged-in user; cage then starts the session.
+set -eu
+
+etc=${KILIX_OS_ETC:-/etc}
+
+# Debian's installer and localectl both keep the layout under these names.
+# cage knows only the XKB_DEFAULT names, and uses a US layout without them.
+if [ -z "${XKB_DEFAULT_LAYOUT:-}" ]; then
+    for file in "$etc/vconsole.conf" "$etc/default/keyboard"; do
+        [ -r "$file" ] || continue
+        for key in LAYOUT MODEL VARIANT OPTIONS; do
+            value=$(sed -n "s/^XKB$key=[\"']*\([^\"']*\).*/\1/p" "$file" | tail -n 1)
+            [ -z "$value" ] || export "XKB_DEFAULT_$key=$value"
+        done
+        break
+    done
+fi
+
+# -s keeps Ctrl+Alt+F2 and the other text consoles reachable.
+exec "${KILIX_OS_CAGE:-/usr/bin/cage}" -s -- "${KILIX_OS_LIB:-/usr/lib/kilix-os}/kilix-os-session"

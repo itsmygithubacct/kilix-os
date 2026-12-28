@@ -18,10 +18,8 @@ OnFailure=getty@tty1.service
 Type=simple
 User=%i
 PAMName=kilix-os
-# The keyboard layout, when kilix-os config has set one.
-EnvironmentFile=-/etc/kilix-os/keyboard.env
-# -s keeps Ctrl+Alt+F2 and the other text consoles reachable.
-ExecStart=/usr/bin/cage -s -- /usr/lib/kilix-os/kilix-os-session
+# SELinux lets a login begin with /bin/sh, but not with a script in /usr/lib.
+ExecStart=/bin/sh /usr/lib/kilix-os/kilix-os-start
 Restart=always
 RestartSec=1
 # Retry without entering the failed state, so OnFailure runs only at the end.

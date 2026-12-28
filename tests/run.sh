@@ -8,7 +8,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"; }; }
 
 python3 -B tests/test_cli.py
-for f in install.sh session/kilix-os-session cli/kilix cli/kilix-os-volume tests/run.sh; do sh -n "$f"; done
+for f in install.sh session/kilix-os-session session/kilix-os-start cli/kilix cli/kilix-os-volume tests/run.sh; do sh -n "$f"; done
 for f in session/kilix-os-idle packaging/build.sh packaging/build-inside.sh packaging/fedora/*.sh; do bash -n "$f"; done
 if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -x install.sh cli/kilix cli/kilix-os-volume session/* tests/run.sh packaging/*.sh packaging/fedora/*.sh
@@ -54,6 +54,27 @@ user="$tmp/home/.local/gpu_terminal/kilix-os/kilix.conf"
 session "$PWD/config"
 [ "$(grep -n -e "$PWD/config/kilix.conf" -e "$user" "$tmp/out" | tail -1)" \
     = "$(grep -nF "arg=$user" "$tmp/out")" ] || fail "user config is not last"
+
+# SELinux refuses to begin the login with our script itself.
+grep -qx 'ExecStart=/bin/sh /usr/lib/kilix-os/kilix-os-start' systemd/kilix-os@.service || fail "ExecStart must begin with /bin/sh"
+
+# cage gets the keyboard layout of the system, whoever wrote it.
+# shellcheck disable=SC2016  # for the stand-in to expand
+printf '#!/bin/sh\necho "$@"\nenv | grep ^XKB | sort\n' > "$tmp/cage"; chmod +x "$tmp/cage"
+start() { env -i PATH="$PATH" KILIX_OS_ETC="$tmp/etc" KILIX_OS_CAGE="$tmp/cage" "$@" session/kilix-os-start > "$tmp/out"; }
+start
+[ "$(cat "$tmp/out")" = "-s -- /usr/lib/kilix-os/kilix-os-session" ] || fail "cage without a keyboard file"
+mkdir -p "$tmp/etc/default"
+printf '# x\nXKBMODEL="pc105"\nXKBLAYOUT="us,ru"\nXKBVARIANT=",phonetic"\nXKBOPTIONS=""\n\nBACKSPACE="guess"\n' > "$tmp/etc/default/keyboard"
+start
+has "XKB_DEFAULT_LAYOUT=us,ru"; has "XKB_DEFAULT_VARIANT=,phonetic"; has "XKB_DEFAULT_MODEL=pc105"
+[ "$(grep -c ^XKB "$tmp/out")" = 3 ] || fail "empty keyboard settings must stay unset"
+printf 'KEYMAP=no\nXKBLAYOUT=no\nXKBOPTIONS=terminate:ctrl_alt_bksp\n' > "$tmp/etc/vconsole.conf"
+start
+has "XKB_DEFAULT_LAYOUT=no"; has "XKB_DEFAULT_OPTIONS=terminate:ctrl_alt_bksp"
+[ "$(grep -c ^XKB "$tmp/out")" = 2 ] || fail "two keyboard files were mixed"
+start XKB_DEFAULT_LAYOUT=fr
+[ "$(grep ^XKB "$tmp/out")" = XKB_DEFAULT_LAYOUT=fr ] || fail "a layout set for the unit must win"
 
 # Persistence can be switched off.
 cp -r config "$tmp/conf"
@@ -133,7 +154,7 @@ rc=0; KILIX_OS_FROM_KILIX="$tmp/fromkilix" small split --cwd here 2> "$tmp/err" 
 # An empty PATH, so the result does not depend on what this machine has installed.
 mkdir -p "$tmp/nopath"
 rc=0; env -u KITTY_LISTEN_ON PATH="$tmp/nopath" KILIX_OS_LIB="$tmp/lib" cli/kilix temps 2> "$tmp/err" || rc=$?
-[ "$rc:$(grep -c 'apt install kilix-tools' "$tmp/err")" = 1:1 ] || fail "kilix temps without kilix-tools"
+[ "$rc:$(grep -c 'package kilix-tools' "$tmp/err")" = 1:1 ] || fail "kilix temps without kilix-tools"
 rc=0; small pdf-view x 2> "$tmp/err" || rc=$?
 [ "$rc:$(grep -c 'full Kilix' "$tmp/err")" = 2:1 ] || fail "unknown kilix command"
 
