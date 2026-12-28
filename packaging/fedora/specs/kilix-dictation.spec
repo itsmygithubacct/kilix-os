@@ -10,10 +10,7 @@ Summary:        Offline dictation and reading aloud for Kilix
 License:        GPL-3.0-only AND Apache-2.0
 URL:            https://github.com/itsmygithubacct/kilix-voice
 Source0:        kilix-dictation_%{version}.tar.xz
-# The Debian source package leaves the prebuilt library out.
-Source1:        vosk.whl
 ExclusiveArch:  x86_64
-BuildRequires:  unzip
 Requires:       python3, espeak-ng, pulseaudio-utils
 
 %description
@@ -24,7 +21,6 @@ kilix-stt --grant-consent.
 
 %prep
 %setup -q
-unzip -p %{SOURCE1} vosk/libvosk.so > vosk/libvosk.so
 
 %build
 

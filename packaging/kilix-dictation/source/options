@@ -1,0 +1,3 @@
+# Naming a pattern replaces dpkg-source's own list, which leaves out *.so and
+# so the Vosk library.
+tar-ignore = ".git"

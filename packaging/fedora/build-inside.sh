@@ -25,8 +25,6 @@ build() { # NAME
         if [ "$name" = kilix-engine ]; then
             file=$(echo "$sources/${name}"_*.debian.tar.xz)
             debrev=${file%.debian.tar.xz} debrev=${debrev##*-}
-        elif [ "$name" = kilix-dictation ]; then
-            get "$VOSK_WHEEL_URL" "$top/SOURCES/vosk.whl" "$VOSK_WHEEL_SHA256"
         fi
     fi
     sed "s/@VERSION@/$version/; s/@DEBREV@/$debrev/" "/packaging/fedora/specs/$name.spec" > "$top/SPECS/$name.spec"

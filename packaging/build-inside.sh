@@ -182,7 +182,8 @@ PY
 cp -r /packaging/kilix-dictation "$tree/debian"
 changelog kilix-dictation "$DICTATION_VERSION" \
     "  * Dictation from kilix-voice ${VOICE_COMMIT:0:12} with the Vosk small English model.
-  * Read aloud with eSpeak." "$tree/debian/changelog"
+  * Read aloud with eSpeak.
+  * The source package holds libvosk.so, which was missing." "$tree/debian/changelog"
 (cd "$tree" && dpkg-buildpackage -us -uc)
 
 # --- tmux-cli -------------------------------------------------------------
