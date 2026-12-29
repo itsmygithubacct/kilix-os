@@ -6,7 +6,7 @@ import sys
 from . import addons, ask, backup, config, extras, notices, power, sizer, system, ui
 
 PAGES = {"config": ("kilix-os settings", config.rows, "login, users, network, packages, add-ons and models"),
-         "power-management": ("Power management", power.rows, "lid, power button, lock, sleep and Wi-Fi power"),
+         "power-management": ("Power management", power.rows, "lid, power button, screensaver, lock, sleep and Wi-Fi power"),
          "notifications": ("Notifications", notices.rows, "messages from programs, newest first"),
          "size": ("Model sizer", sizer.rows, "what this machine can run")}
 

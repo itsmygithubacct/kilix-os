@@ -1,11 +1,13 @@
 #!/bin/bash
-# Lock the screen and sleep when the session is idle. Runs inside the session,
-# as its user. With an argument it carries out one action.
+# Show a screensaver, lock the screen and sleep when the session is idle. Runs
+# inside the session, as its user. With an argument it carries out one action.
 set -u
 lib=${KILIX_OS_LIB:-/usr/lib/kilix-os}
 conf="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix-os/power.conf"
 
 LOCK_AFTER=0 LOCK_ON_SLEEP=0 SLEEP_BATTERY=0 SLEEP_AC=0
+SCREENSAVER=5 SCREENSAVER_PICK=0    # minutes, 0 for never; 0 for any, or its number in "savers"
+savers="flames matrix"
 # Only known names with plain numbers are read; the file is never executed.
 if [ -r "$conf" ]; then
     while IFS='=' read -r name value; do
@@ -15,6 +17,8 @@ if [ -r "$conf" ]; then
             LOCK_ON_SLEEP) LOCK_ON_SLEEP=$value ;;
             SLEEP_BATTERY) SLEEP_BATTERY=$value ;;
             SLEEP_AC) SLEEP_AC=$value ;;
+            SCREENSAVER) SCREENSAVER=$value ;;
+            SCREENSAVER_PICK) SCREENSAVER_PICK=$value ;;
         esac
     done < "$conf"
 fi
@@ -38,8 +42,101 @@ let_go() {
 alive() { state=$(cut -d' ' -f3 "/proc/$1/stat" 2> /dev/null) && [ "$state" != Z ]; }
 notify() { "$lib/kilix-os" notify "$@"; }
 
+engine=${KILIX_OS_ENGINE:-/usr/lib/kilix/engine/bin/kitty}
+saver_dir=${KILIX_OS_SAVERS:-/usr/lib/kilix/native/screensavers}
+saver_running() { pgrep -u "$(id -u)" -f "^$engine --class kilix-screensaver " > /dev/null; }
+end_saver() { pkill -u "$(id -u)" -f "^$engine --class kilix-screensaver "; }
+playing() { command -v pactl > /dev/null && LC_ALL=C pactl list sink-inputs 2> /dev/null | grep -q 'Corked: no'; }
+
+# The Matrix rain is empty boxes without a Japanese font.
+kana() {
+    [ -e /usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf ] || [ -e /usr/share/fonts/ipa-gothic-fonts/ipag.ttf ] \
+        || [ -n "$(fc-list :charset=ff71 2> /dev/null)" ]
+}
+
+# The one asked for, else the one in the settings, else any that would work.
+pick_saver() {
+    # shellcheck disable=SC2206  # a list of plain names
+    local all=($savers) found=() name
+    [ -z "$1" ] || { echo "$1"; return; }
+    if [ "$SCREENSAVER_PICK" -gt 0 ]; then
+        name=${all[SCREENSAVER_PICK - 1]:-}
+        if [ -n "$name" ] && [ -x "$saver_dir/$name" ]; then echo "$name"; return; fi
+    fi
+    for name in "${all[@]}"; do
+        [ -x "$saver_dir/$name" ] || continue
+        [ "$name" != matrix ] || kana || continue
+        found+=("$name")
+    done
+    [ ${#found[@]} = 0 ] || echo "${found[RANDOM % ${#found[@]}]}"
+}
+
+# Fill the screen with a second engine window that holds only the screensaver.
+show_saver() { # NAME [idle]
+    local watcher since=0    # the time of the last input, if that matters
+    if [ "${2:-}" = idle ]; then
+        since=$((EPOCHSECONDS - SCREENSAVER * 60))
+        if playing; then
+            # A film is watched without touching anything, so wait for its end.
+            # Input ends the wait; the next idle time starts another.
+            swayidle -C /dev/null -w timeout 1 : resume "kill $BASHPID" &
+            watcher=$!
+            # shellcheck disable=SC2064  # this watcher
+            trap "kill $watcher; exit 0" TERM
+            while playing; do
+                sleep "${KILIX_OS_SOUND_SECONDS:-20}" & wait $!
+                kill -0 "$watcher" || exit 0    # the session has gone
+            done
+            trap - TERM
+            kill "$watcher"
+        fi
+    fi
+    ! pgrep -x physlock > /dev/null || exit 0
+    # Nothing of the session's own engine may reach this one: with the broker's
+    # settings it would take over the shells of the first.
+    unset "${!KITTY_@}" "${!KILIX_CHROME_@}" "${!KILIX_VOICE_@}" GPU_TERMINAL_SETTINGS_FILE
+    exec "$engine" --class kilix-screensaver --config NONE -o linux_display_server=wayland \
+        -o hide_window_decorations=yes -o tab_bar_style=hidden -o window_title_bar_min_windows=99 \
+        -o placement_strategy=bottom -o background=black -o mouse_hide_wait=0.1 -o cursor_blink_interval=0 \
+        -o enable_audio_bell=no -o confirm_os_window_close=0 -o update_check_interval=0 \
+        -o auto_reload_config=-1 -o repaint_delay=16 "$0" saver-window "$1" "$since"
+}
+
+# Inside that window. For cage a window that opens is input, so all idle times
+# start again. This watcher starts just after that: it ends the screensaver at the
+# first real input, and locks and sleeps when the session's own watcher, had it
+# not been set back, would have.
+saver_window() { # NAME TIME-OF-LAST-INPUT
+    local idle=0 watch=(timeout 1 : resume "kill $$")
+    [ "$2" = 0 ] || idle=$((EPOCHSECONDS - $2))
+    due() { # MINUTES ACTION: in a session of its own, as this one ends with the window
+        [ "$idle" = 0 ] || [ $(($1 * 60)) -le "$idle" ] || watch+=(timeout $(($1 * 60 - idle)) "setsid -f $0 $2")
+    }
+    due "$LOCK_AFTER" lock
+    due "$SLEEP_BATTERY" "sleep battery"
+    due "$SLEEP_AC" "sleep ac"
+    swayidle -C /dev/null -w "${watch[@]}" > /dev/null 2>&1 &
+    exec "$saver_dir/$1"
+}
+
 case "${1:-watch}" in
+    screensaver)
+        # "screensaver [NAME]" now, "screensaver idle" when the time is up.
+        when='' name=${2:-}
+        if [ "$name" = idle ]; then when=idle name=''; fi
+        name=$(pick_saver "$name")
+        if [ -z "$name" ] || [ ! -x "$saver_dir/$name" ]; then
+            echo "kilix-os: no such screensaver. There are: $savers" >&2; exit 1
+        fi
+        # Not at this machine's screen, as over SSH: in the terminal.
+        [ -n "${WAYLAND_DISPLAY:-}" ] || exec "$saver_dir/$name"
+        if saver_running || pgrep -x physlock > /dev/null; then exit 0; fi
+        let_go
+        # swayidle waits for this command, so the rest goes on without it.
+        show_saver "$name" $when > /dev/null 2>&1 & ;;
+    saver-window) saver_window "$2" "$3" ;;
     lock)
+        end_saver
         # A second lock on top of the first would ask for the password twice.
         pgrep -x physlock > /dev/null || exec physlock -d -s -m -p "Locked. Password for $(id -un)" ;;
     sleep)
@@ -98,9 +195,10 @@ case "${1:-watch}" in
     watch)
         set -- -w lock "$lib/kilix-os-idle lock"
         [ "$LOCK_AFTER" = 0 ] || set -- "$@" timeout $((LOCK_AFTER * 60)) "$lib/kilix-os-idle lock"
+        [ "$SCREENSAVER" = 0 ] || set -- "$@" timeout $((SCREENSAVER * 60)) "$lib/kilix-os-idle screensaver idle"
         [ "$SLEEP_BATTERY" = 0 ] || set -- "$@" timeout $((SLEEP_BATTERY * 60)) "$lib/kilix-os-idle sleep battery"
         [ "$SLEEP_AC" = 0 ] || set -- "$@" timeout $((SLEEP_AC * 60)) "$lib/kilix-os-idle sleep ac"
         [ "$LOCK_ON_SLEEP" = 0 ] || set -- "$@" before-sleep "$lib/kilix-os-idle lock"
         exec swayidle "$@" ;;
-    *) echo "usage: kilix-os-idle [watch | guard PID | lock | sleep battery|ac]" >&2; exit 2 ;;
+    *) echo "usage: kilix-os-idle [watch | guard PID | lock | screensaver [NAME|idle] | sleep battery|ac]" >&2; exit 2 ;;
 esac

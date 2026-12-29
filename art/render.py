@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draw the kilix-os Plymouth assets and the README preview offline."""
+"""Draw the kilix-os Plymouth assets, the README preview and the screensaver's
+kitten offline."""
 
 import argparse
 from io import BytesIO
@@ -32,8 +33,11 @@ def drawing(width, height, paint):
     return image.resize((width, height), Image.Resampling.LANCZOS)
 
 
-def svg(filename):
-    handle = Rsvg.Handle.new_from_file(str(SOURCE / filename))
+def svg(filename, glow=True):
+    text = (SOURCE / filename).read_text()
+    if not glow:
+        text = text.replace('fill="url(#heat)"', 'fill="none"')
+    handle = Rsvg.Handle.new_from_data(text.encode())
 
     def paint(ctx, width, height):
         bounds = Rsvg.Rectangle()
@@ -125,22 +129,43 @@ def images():
     yield THEME / "dot.png", drawing(8, 8, dot)
 
 
+def flames_kitten(width=96, height=90):
+    """The kitten as heat: one hex digit per pixel, "." outside it."""
+    image = drawing(width, height, svg("kitten.svg", glow=False))
+    lines = []
+    for y in range(height):
+        line = ""
+        for x in range(width):
+            r, g, b, a = image.getpixel((x, y))
+            heat = ((42 * r + 50 * g + 8 * b) / 25500 - 0.05) / 0.9
+            line += "." if a < 128 else f"{round(min(max(heat, 0), 1) * 15):x}"
+        lines.append(f'    "{line}",\n')
+    return (f"/* The Kilix fire kitten as heat. Made by art/render.py from kitten.svg. */\n"
+            f"#define KIT_W {width}\n#define KIT_H {height}\n"
+            f"static const char *const KITTEN[KIT_H] = {{\n{''.join(lines)}}};\n").encode()
+
+
+def exports():
+    for path, image in images():
+        image.info.clear()
+        buf = BytesIO()
+        image.save(buf, format="PNG", optimize=True)
+        yield path, buf.getvalue()
+    yield ROOT / "packaging" / "kilix-native" / "flames-kitten.h", flames_kitten()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare exports without writing")
     args = parser.parse_args()
     if not args.check:
         THEME.mkdir(parents=True, exist_ok=True)
-    for path, image in images():
-        image.info.clear()
-        buf = BytesIO()
-        image.save(buf, format="PNG", optimize=True)
-        png = buf.getvalue()
+    for path, data in exports():
         if args.check:
-            if not path.is_file() or path.read_bytes() != png:
+            if not path.is_file() or path.read_bytes() != data:
                 raise SystemExit(f"Missing or outdated export {path.relative_to(ROOT)}")
         else:
-            path.write_bytes(png)
+            path.write_bytes(data)
     size = sum(f.stat().st_size for f in THEME.rglob("*") if f.is_file())
     if size >= 1_000_000:
         raise SystemExit("Theme exceeds the size budget")

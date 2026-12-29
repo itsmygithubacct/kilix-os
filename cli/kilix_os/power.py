@@ -7,7 +7,9 @@ from . import distro, system
 from .ui import Row
 
 CONF = f"{system.DATA}/power.conf"
-DEFAULTS = {"LOCK_AFTER": "0", "LOCK_ON_SLEEP": "0", "SLEEP_BATTERY": "0", "SLEEP_AC": "0"}
+# As in session/kilix-os-idle, which reads the file.
+DEFAULTS = {"SCREENSAVER": "5", "SCREENSAVER_PICK": "0",
+            "LOCK_AFTER": "0", "LOCK_ON_SLEEP": "0", "SLEEP_BATTERY": "0", "SLEEP_AC": "0"}
 LOGIND = "/etc/systemd/logind.conf.d/50-kilix-os.conf"
 ACTIONS = [("suspend", "Sleep"), ("lock", "Lock the screen"), ("ignore", "Do nothing"),
            ("hibernate", "Hibernate"), ("poweroff", "Power off")]
@@ -19,6 +21,8 @@ LID = [("HandleLidSwitch", "Lid closed, on battery", "suspend"),
        ("HandlePowerKey", "Power button", "poweroff")]
 MINUTES = [("0", "Never")] + [(str(n), f"After {n} minute{'s' * (n > 1)}")
                                for n in (1, 2, 5, 10, 15, 30, 60)]
+
+SAVERS = [("0", "A random one"), ("1", "Flames of hell"), ("2", "Matrix rain")]
 
 
 def battery():
@@ -119,6 +123,9 @@ def rows():
             screen.status = "Saved."
         return Row(label, dict(options).get(saved[key], f"After {saved[key]} minutes"), change, note)
     page += [
+        own("SCREENSAVER", "Screensaver when idle", MINUTES,
+            "Any key or pointer use ends it. It waits while sound is playing."),
+        own("SCREENSAVER_PICK", "Which screensaver", SAVERS, ""),
         own("LOCK_AFTER", "Lock when idle", MINUTES, "Idle means no key or pointer use at this screen."),
         own("LOCK_ON_SLEEP", "Lock when going to sleep", [("0", "No"), ("1", "Yes")],
             "The password is asked for when the machine wakes."),
@@ -165,6 +172,9 @@ def rows():
         page.append(Row("Wi-Fi radio: power saving", state, toggle_radio,
                         "Off answers faster and uses more battery."))
 
+    def screensaver_now(screen):
+        screen.run([f"{system.LIB}/kilix-os-idle", "screensaver"], pause=False, done="")
+
     def lock_now(screen):
         screen.status = lock() or "Locked."
 
@@ -174,5 +184,5 @@ def rows():
                               if verb != "suspend" else ["Sleep now?"]):
                 screen.run(["systemctl", verb], pause=False, done="")
         return Row(title, "", act)
-    return page + [Row("Lock now", "", lock_now), machine("suspend", "Sleep now"),
+    return page + [Row("Screensaver now", "", screensaver_now), Row("Lock now", "", lock_now), machine("suspend", "Sleep now"),
                    machine("reboot", "Restart"), machine("poweroff", "Power off")]

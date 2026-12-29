@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+- A screensaver after 5 minutes without key or pointer use: at random the flames
+  of hell, in which the Kilix fire kitten now and then takes shape and bursts, or
+  the Matrix rain. Any key or pointer movement ends it, and it waits while sound
+  is playing. `kilix-os power-management` sets the time and which one, or turns
+  it off; `kilix screensaver` starts it now. Needs the new `kilix-native`, and a
+  small Japanese font for the Matrix rain.
+
 ## 0.8.0
 
 - Fedora 45: packages, `install.sh`, the boot picture and the settings screens

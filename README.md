@@ -28,6 +28,7 @@ a small set of files added to an existing Debian 13 or Fedora 45 system.
 - Shows notifications from programs in the top bar, without taking the keyboard,
   and sets reminders.
 - Locks the screen on request, when idle, or before sleep.
+- Shows a screensaver when idle: the flames of hell or the Matrix rain.
 - Takes dictation and reads the screen aloud, offline. Neither stays in memory
   between uses.
 - Can show [the fire kitten](docs/boot-splash.png) while the machine starts.
@@ -60,7 +61,7 @@ directory, then check and install them there:
 sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install --no-install-recommends ./kilix-*.deb ./tmux-cli_*.deb \
     ./plebian-model-sizer_*.deb physlock swayidle tmux network-manager polkitd cage libpam-systemd \
-    libgl1-mesa-dri dbus-user-session fonts-dejavu-core \
+    libgl1-mesa-dri dbus-user-session fonts-dejavu-core fonts-vlgothic \
     pulseaudio pulseaudio-utils python3-gi
 ```
 
@@ -71,7 +72,8 @@ sizer are required: `enable` refuses to continue without them.
 `kilix-volume`, `kilix-dictation` and the sound packages are only needed for
 their widgets, and `kilix-tools` for `kilix temps`, `memory` and `switch`. `kilix-ask`, `kilix-needle` and `kilix-content` are for `kilix ask`
 and add-ons. `python3-gi` runs the notification service, and `libnotify-bin`
-adds `notify-send` if you want it. If you use PipeWire, keep it and leave out `pulseaudio`.
+adds `notify-send` if you want it. `fonts-vlgothic` has the characters of the
+Matrix rain; without it only the flames are shown. If you use PipeWire, keep it and leave out `pulseaudio`.
 
 NetworkManager does not take over a connection that is already set up in
 `/etc/network/interfaces`; move it yourself for `nmtui` and the Wi-Fi widget to
@@ -111,7 +113,7 @@ into one directory. There is one more than for Debian, because Fedora has no
 sha256sum --check --ignore-missing SHA256SUMS
 sudo dnf install --setopt=install_weak_deps=False $(ls *.rpm | grep -v '\.src\.rpm$') \
     cage swayidle tmux NetworkManager-tui polkit mesa-dri-drivers \
-    dejavu-sans-mono-fonts dejavu-sans-fonts python3-gobject-base \
+    dejavu-sans-mono-fonts dejavu-sans-fonts ipa-gothic-fonts python3-gobject-base \
     pipewire pipewire-pulseaudio wireplumber pulseaudio-utils alsa-ucm
 ```
 
@@ -147,7 +149,7 @@ without a password.
 | Command | What it does |
 |---|---|
 | `kilix-os config` | automatic login, sudo, users and passwords, Wi-Fi, time zone, keyboard, language, packages, add-ons, models |
-| `kilix-os power-management` | what the lid and power button do, lock and sleep when idle, brightness, Wi-Fi power saving |
+| `kilix-os power-management` | what the lid and power button do, screensaver, lock and sleep when idle, brightness, Wi-Fi power saving |
 | `kilix-os size` | memory, processor and storage, and which models would fit |
 | `kilix-os lock` | lock the screen now, also on `Ctrl+Alt+L` |
 | `kilix-os addon ID` | install one add-on |
@@ -160,6 +162,14 @@ asks for your password. `--print` shows a page as text and changes nothing.
 to another console. It needs an account with a password. The panel stays lit
 while locked. Remote logins are not affected. Out of the box nothing locks or sleeps on its own except the lid, which
 follows Debian's default and puts the machine to sleep.
+
+**Screensaver:** after 5 minutes without key or pointer use, one of two fills the
+screen, at random: the flames of hell, where the Kilix fire kitten takes shape now
+and then and bursts, or the Matrix rain. Any key or pointer movement ends it and
+does nothing else. It waits while sound is playing, so it does not cover a film,
+and while a program such as a browser asks the screen to stay on. It is not a
+lock: nobody is asked for a password unless "Lock when idle" is also on. The time,
+the choice and "Never" are in `kilix-os power-management`.
 
 **Add-ons** come from the pinned
 [Kilix catalog](https://github.com/itsmygithubacct/kilix-content) and are
@@ -203,6 +213,7 @@ Other commands:
 | `kilix font-size 13` | the text size, kept for the next login; `+2`, `-2` and `reset` too |
 | `kilix help-search WORDS` | searches the Kilix guides, with the Help add-on |
 | `kilix shell` | bash in this pane |
+| `kilix screensaver` | the screensaver now; `flames` or `matrix` for that one. In a terminal elsewhere, as over SSH, it runs in that terminal, and `q` ends it |
 
 These control the running Kilix, so they need "Let commands control Kilix panes"
 under Add-ons in `kilix-os config`, which is off by default: `kilix ls`, `focus`,
@@ -280,7 +291,7 @@ A right-click on any widget but volume opens `kilix-os config`. Hide a widget in
 | `/etc/kilix-os/session.conf` | persistent panes and their memory limit |
 | `/etc/default/keyboard` (Debian), `/etc/vconsole.conf` (Fedora) | the keyboard layout, read when Kilix starts; `kilix-os config` changes it |
 | `~/.local/gpu_terminal/kilix-os/kilix.conf` | your own engine settings, read last |
-| `~/.local/gpu_terminal/kilix-os/power.conf` | your lock and sleep times, written by `kilix-os power-management` |
+| `~/.local/gpu_terminal/kilix-os/power.conf` | your screensaver, lock and sleep times, written by `kilix-os power-management` |
 | `~/.local/gpu_terminal/kilix-os/font-size` | the text size, written by `kilix font-size` |
 
 | Keys | Action |

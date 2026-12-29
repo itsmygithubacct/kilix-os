@@ -51,8 +51,8 @@ tty1_login() {
 
 check() {
     bad=0
-    if [ "$fedora" = 1 ]; then nm=NetworkManager-tui gi=python3-gobject-base
-    else nm=network-manager gi=python3-gi; fi
+    if [ "$fedora" = 1 ]; then nm=NetworkManager-tui gi=python3-gobject-base kana=ipa-gothic-fonts
+    else nm=network-manager gi=python3-gi kana=fonts-vlgothic; fi
     case "$release" in
         'debian 13') echo "ok       Debian 13" ;;
         'fedora 45') echo "ok       Fedora 45" ;;
@@ -93,6 +93,11 @@ check() {
     else echo "warning  kilix pty, pane commands and pane logs need the package kilix-ask"; fi
     if [ -x /usr/lib/kilix-ask/answer ] && [ -x /usr/share/kilix-needle/kilix-needle ]; then echo "ok       kilix ask"
     else echo "warning  kilix ask needs the packages kilix-ask and kilix-needle"; fi
+    if [ -x /usr/lib/kilix/native/screensavers/flames ]; then echo "ok       screensavers"
+    else echo "warning  the flames screensaver needs the kilix-native package of this release"; fi
+    if [ -e /usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf ] || [ -e /usr/share/fonts/ipa-gothic-fonts/ipag.ttf ]; then
+        echo "ok       the font of the Matrix rain"
+    else echo "warning  the Matrix rain needs the package $kana"; fi
     if [ -d /usr/share/kilix-content ]; then echo "ok       add-ons"
     else echo "warning  add-ons need the package kilix-content"; fi
     if ls /dev/dri/card* >/dev/null 2>&1; then echo "ok       display device"

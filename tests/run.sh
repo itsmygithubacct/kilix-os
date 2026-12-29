@@ -118,6 +118,47 @@ timeout 5 cat "$tmp/pipe" > /dev/null || fail "idle watcher holds inherited file
 sleep 4
 ! pgrep -f "kilix-os-idle guard $(cat "$tmp/parent")\$" > /dev/null || fail "idle watcher outlived the session"
 
+# The screensaver: which one, and that nothing of the session's engine reaches it.
+mkdir -p "$tmp/savers" "$tmp/idle/kilix-os"
+for name in flames matrix; do printf '#!/bin/sh\necho %s\n' "$name" > "$tmp/savers/$name"; chmod +x "$tmp/savers/$name"; done
+saver() { # SETTING [NAME]: at a terminal without a screen of its own
+    echo "SCREENSAVER_PICK=$1" > "$tmp/idle/kilix-os/power.conf"; shift
+    env -u WAYLAND_DISPLAY GPU_TERMINAL_HOME="$tmp/idle" KILIX_OS_SAVERS="$tmp/savers" session/kilix-os-idle screensaver "$@"
+}
+[ "$(saver 1) $(saver 2) $(saver 1 matrix)" = "flames matrix matrix" ] || fail "the chosen screensaver"
+[ "$(for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do saver 0; done | sort -u | tr '\n' ' ')" = "flames matrix " ] || fail "a random screensaver"
+! saver 0 nothing 2> /dev/null || fail "an unknown screensaver"
+rm "$tmp/savers/flames"
+[ "$(saver 0) $(saver 1)" = "matrix matrix" ] || fail "a screensaver that is not installed"
+# The whole way to the screen. The stand-in watcher sees a key after two seconds;
+# the first question about sound finds some.
+mkdir -p "$tmp/screen"
+# shellcheck disable=SC2016  # for the stand-ins to expand
+{
+printf '#!/bin/sh\necho "$*" >> "%s"\nsleep 2; eval "$8"; exec sleep 5\n' "$tmp/watched" > "$tmp/screen/swayidle"
+printf '#!/bin/sh\n[ -e "%s" ] || { : > "%s"; echo "Corked: no"; }\n' "$tmp/played" "$tmp/played" > "$tmp/screen/pactl"
+printf '#!/bin/bash\necho "$*" > "%s"; env > "%s"; exec "${@: -4}"\n' "$tmp/shown" "$tmp/shown.env" > "$tmp/screen/engine"
+printf '#!/bin/sh\nexec sleep 8.731\n' > "$tmp/savers/matrix"
+}
+chmod +x "$tmp/screen"/*
+printf 'SCREENSAVER_PICK=2\nLOCK_AFTER=8\nSLEEP_BATTERY=3\n' > "$tmp/idle/kilix-os/power.conf"
+start=$(date +%s)
+env PATH="$tmp/screen:$PATH" WAYLAND_DISPLAY=none KITTY_PTY_BROKER_STARTUP_TOKEN=x KILIX_CHROME_X=x GPU_TERMINAL_HOME="$tmp/idle" \
+    GPU_TERMINAL_SETTINGS_FILE=x KILIX_OS_SOUND_SECONDS=0.7 KILIX_OS_SAVERS="$tmp/savers" KILIX_OS_ENGINE="$tmp/screen/engine" \
+    session/kilix-os-idle screensaver idle 7> "$tmp/pipe" &
+timeout 9 cat "$tmp/pipe" > /dev/null || fail "the screensaver holds inherited files"
+[ $(($(date +%s) - start)) -le 1 ] || fail "swayidle would have to wait for the screensaver"
+[ ! -e "$tmp/shown" ] || fail "the screensaver did not wait for the sound to end"
+sleep 1.5
+grep -q '^--class kilix-screensaver .* saver-window matrix [0-9]*$' "$tmp/shown" || { cat "$tmp/shown"; fail "the screensaver was not shown"; }
+! grep -E '^(KITTY_|KILIX_CHROME|GPU_TERMINAL_SETTINGS)' "$tmp/shown.env" || fail "the screensaver got the session's settings"
+pgrep -f '^sleep 8\.731$' > /dev/null || fail "the screensaver does not run"
+# Five minutes are gone: the lock is due in three. The sleep was due before.
+grep -Eq '^-C /dev/null -w timeout 1 : resume kill [0-9]+ timeout 1(80|79|78) setsid -f [^ ]*session/kilix-os-idle lock$' "$tmp/watched" \
+    || { cat "$tmp/watched"; fail "the lock must come on time"; }
+sleep 2
+! pgrep -f '^sleep 8\.731$' > /dev/null || fail "a key did not end the screensaver"
+
 # The small kilix command, with stand-ins for the programs it starts.
 mkdir -p "$tmp/lib"
 # shellcheck disable=SC2016

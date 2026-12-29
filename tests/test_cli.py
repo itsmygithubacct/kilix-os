@@ -1,14 +1,19 @@
 """Offline tests of the kilix-os command. No root, display or engine is needed."""
 import curses
 import datetime
+import fcntl
 import json
 import os
 import pathlib
+import pty
 import pwd
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import unittest
 from unittest import mock
 
@@ -116,16 +121,79 @@ class Idle(unittest.TestCase):
                                   env={"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": str(tmp),
                                        "GPU_TERMINAL_HOME": str(tmp), "KILIX_OS_LIB": "/L"}).stdout.splitlines()
 
-    def test_defaults_only_answer_lock_requests(self):
-        self.assertEqual(self.watch(""), ["-w", "lock", "/L/kilix-os-idle lock"])
+    def test_defaults_are_lock_requests_and_the_screensaver(self):
+        self.assertEqual(self.watch(""), ["-w", "lock", "/L/kilix-os-idle lock",
+                                          "timeout", "300", "/L/kilix-os-idle screensaver idle"])
+        script = (TOP / "session/kilix-os-idle").read_text()
+        for name, value in power.DEFAULTS.items():      # the two must agree
+            self.assertRegex(script, rf"(?m)^(\w+=\d+ )*{name}={value}\b")
+        listed = script.split('savers="')[1].split('"')[0].split()
+        self.assertEqual([label.split()[0].lower() for _, label in power.SAVERS[1:]], listed)
 
     def test_settings(self):
-        self.assertEqual(self.watch("LOCK_AFTER=5\nSLEEP_BATTERY=10\nLOCK_ON_SLEEP=1\n"), [
+        self.assertEqual(self.watch("SCREENSAVER=0\nLOCK_AFTER=5\nSLEEP_BATTERY=10\nLOCK_ON_SLEEP=1\n"), [
             "-w", "lock", "/L/kilix-os-idle lock", "timeout", "300", "/L/kilix-os-idle lock",
             "timeout", "600", "/L/kilix-os-idle sleep battery", "before-sleep", "/L/kilix-os-idle lock"])
 
     def test_the_file_is_not_executed(self):
-        self.assertEqual(len(self.watch("LOCK_AFTER=$(touch x)\nPATH=/x\nLOCK_AFTER=1;id\n")), 3)
+        self.assertEqual(len(self.watch("LOCK_AFTER=$(touch x)\nPATH=/x\nLOCK_AFTER=1;id\n")), 6)
+
+
+@unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+class Flames(unittest.TestCase):
+    """The program in a terminal of its own, its output read as a terminal does."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.program = f"{cls.tmp.name}/flames"
+        subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-o", cls.program,
+                        TOP / "packaging/kilix-native/flames.c"], check=True)
+
+    def start(self, columns, rows, *args):
+        outer, inner = pty.openpty()
+        fcntl.ioctl(inner, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        child = subprocess.Popen([self.program, *args], stdin=inner, stdout=inner)
+        os.close(inner)
+        self.addCleanup(os.close, outer)
+        self.addCleanup(child.kill)
+        return child, outer
+
+    def output(self, child, outer):
+        parts = []
+        while True:
+            try:
+                part = os.read(outer, 1 << 16)
+            except OSError:
+                break
+            if not part:
+                break
+            parts.append(part)
+        self.assertEqual(child.wait(5), 0)
+        return b"".join(parts)
+
+    def test_every_frame_stays_on_the_screen(self):
+        cells = rb" |\xe2\x96\x80"
+        run = re.compile(rb"\x1b\[(\d+);(\d+)H((?:%s|\x1b\[[34]8;2;\d+;\d+;\d+m)+)" % cells)
+        for columns, rows in ((1, 1), (9, 3), (80, 24), (151, 42)):
+            with self.subTest(size=(columns, rows)):
+                data = self.output(*self.start(columns, rows, "--seed", "7", "--frames", "260"))
+                lowest = 0
+                for place in run.finditer(data):
+                    y, x, drawn = int(place[1]), int(place[2]), place[3]
+                    self.assertLessEqual(x - 1 + drawn.count(b" ") + drawn.count(b"\x80"), columns)
+                    lowest = max(lowest, y)
+                self.assertEqual(lowest, rows)
+                frames = re.sub(rb"\x1b\[\?2026h(.*?)\x1b\[\?2026l", b"", run.sub(b"", data))
+                self.assertEqual(frames, b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[0m\x1b[2J"
+                                 b"\x1b[?2026l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
+
+    def test_a_key_ends_it(self):
+        child, outer = self.start(80, 24)
+        os.read(outer, 1)
+        os.write(outer, b"x")
+        self.output(child, outer)
 
 
 class Pages(unittest.TestCase):

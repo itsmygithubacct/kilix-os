@@ -13,6 +13,7 @@ usage: kilix COMMAND
   notify TITLE [TEXT]   show a message in the top bar
   remind WHEN     kilix remind in 10 minutes to stretch; alone, lists them
   settings        the kilix-os settings screens
+  screensaver [flames|matrix]   the screensaver now; any key ends it
   volume          the sound mixer; or: kilix volume get, set 30, up, down, mute, unmute
   temps, memory   temperatures and fans; what uses memory
   stt, tts        dictation and reading aloud: kilix stt --help
@@ -98,6 +99,7 @@ case "$command" in
     volume)
         [ $# = 0 ] || exec "$lib/kilix-os-volume" "$@"
         exec kilix-volume ;;
+    screensaver) exec "$lib/kilix-os-idle" screensaver "$@" ;;
     stt|tts) exec "kilix-$command" "$@" ;;
     app)
         if [ "${1:-}" != install ] || [ $# != 2 ]; then echo "usage: kilix app install ID" >&2; exit 2; fi
