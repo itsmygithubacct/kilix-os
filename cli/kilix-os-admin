@@ -101,7 +101,17 @@ def admins():
             if u.pw_name in group.gr_mem or u.pw_gid == group.gr_gid}
 
 
+def decided_later(key):
+    """The files logind reads after ours that set the same thing, so they win."""
+    folder = os.path.dirname(LOGIND)
+    names = sorted(os.listdir(ROOT + folder)) if os.path.isdir(ROOT + folder) else ()
+    return [f"{folder}/{n}" for n in names if n.endswith(".conf") and n > os.path.basename(LOGIND)
+            and re.search(rf"^\s*{key}\s*=", read(f"{folder}/{n}"), re.M)]
+
+
 def power_set(a):
+    if others := decided_later(a.key):
+        die(f"not changed: {others[-1]} sets {a.key} too, and has the last word. Change it there.")
     values = dict(re.findall(r"^(\w+)=(\w+)$", read(LOGIND), re.M))
     values[a.key] = a.value
     write(LOGIND, "# Written by kilix-os power-management.\n[Login]\n"

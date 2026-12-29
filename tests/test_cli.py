@@ -43,6 +43,17 @@ class Admin(unittest.TestCase):
         text = (self.root / "etc/systemd/logind.conf.d/50-kilix-os.conf").read_text()
         self.assertIn("[Login]\nHandleLidSwitch=lock\nHandlePowerKey=ignore\n", text)
 
+    def test_power_says_when_another_file_wins(self):
+        folder = self.root / "etc/systemd/logind.conf.d"
+        folder.mkdir(parents=True)
+        (folder / "10-early.conf").write_text("[Login]\nHandleLidSwitch=lock\n")
+        (folder / "my-lid.conf").write_text("[Login]\n#HandlePowerKey=ignore\nHandleLidSwitch=ignore\n")
+        done = self.admin("power", "HandleLidSwitch", "suspend")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("my-lid.conf", done.stderr)
+        self.assertFalse((folder / "50-kilix-os.conf").exists())
+        self.assertEqual(self.admin("power", "HandlePowerKey", "ignore").returncode, 0)
+
     def test_bad_values_are_refused(self):
         for args in (("power", "KillUserProcesses", "yes"), ("power", "HandleLidSwitch", "x\ny"),
                      ("user-add", "Bad Name"), ("user-add", "--help=x"), ("user-add", "a/b"),
@@ -126,6 +137,14 @@ class Pages(unittest.TestCase):
                 self.assertTrue(rows)
                 self.assertTrue(all(isinstance(r, ui.Row) and isinstance(r.value, str) for r in rows))
                 ui.text_page("x", rows)
+
+    def test_the_lid_row_shows_what_is_in_force(self):
+        said = {"HandleLidSwitch": "ignore", "HandleLidSwitchExternalPower": "", "HandlePowerKey": "lock"}
+        with mock.patch.object(power, "in_force", lambda key: said.get(key, "")):
+            shown = {r.label: r.value for r in power.rows()}
+        self.assertEqual([shown[f"Lid closed, {n}"] for n in ("on battery", "plugged in", "external screen")],
+                         ["Do nothing"] * 3)
+        self.assertEqual(shown["Power button"], "Lock the screen")
 
     def test_settings_survive_a_round_trip(self):
         system.save(power.CONF, {**power.DEFAULTS, "LOCK_AFTER": "5"})

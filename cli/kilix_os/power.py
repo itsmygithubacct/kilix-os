@@ -34,6 +34,13 @@ def can_hibernate():
                       "org.freedesktop.login1.Manager", "CanHibernate") == 's "yes"'
 
 
+def in_force(key):
+    """What logind does now, whichever file says so. "" when it follows another setting."""
+    found = system.out("busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+                       "org.freedesktop.login1.Manager", key)
+    return found[3:-1] if found.startswith('s "') else ""
+
+
 def backlight():
     for path in sorted(glob.glob("/sys/class/backlight/*")):
         try:
@@ -85,7 +92,8 @@ def rows():
     page = [Row("Battery", battery())]
 
     def lid(key, label, fallback):
-        now = logind.get(key) or fallback or logind.get("HandleLidSwitch") or "suspend"
+        now = in_force(key) or logind.get(key) or fallback or \
+            in_force("HandleLidSwitch") or logind.get("HandleLidSwitch") or "suspend"
 
         def change(screen):
             options = [a for a in ACTIONS if a[0] != "hibernate" or can_hibernate()]
