@@ -8,6 +8,9 @@
   `kilix-os config` set it. Until now it always had a US layout.
 - The first dictation after a start works with PipeWire. It heard nothing,
   because the microphone was not there yet.
+- The volume and brightness keys of a laptop work.
+- `kilix-os power-management` shows what the lid really does, also when another
+  file decides it, and names that file when a change would have no effect.
 - The session no longer waits up to 20 seconds to restart after an engine crash
   when `/bin/sh` is bash.
 - The source package of `kilix-dictation` holds the Vosk library, which was

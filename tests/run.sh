@@ -8,10 +8,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "missing: $1"; }; }
 
 python3 -B tests/test_cli.py
-for f in install.sh session/kilix-os-session session/kilix-os-start cli/kilix cli/kilix-os-volume tests/run.sh; do sh -n "$f"; done
+for f in install.sh session/kilix-os-session session/kilix-os-start cli/kilix cli/kilix-os-volume cli/kilix-os-brightness tests/run.sh; do sh -n "$f"; done
 for f in session/kilix-os-idle packaging/build.sh packaging/build-inside.sh packaging/fedora/*.sh; do bash -n "$f"; done
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -x install.sh cli/kilix cli/kilix-os-volume session/* tests/run.sh packaging/*.sh packaging/fedora/*.sh
+    shellcheck -x install.sh cli/kilix cli/kilix-os-volume cli/kilix-os-brightness session/* tests/run.sh packaging/*.sh packaging/fedora/*.sh
 fi
 # Results must not depend on the system the tests run on.
 export KILIX_OS_RELEASE_FILE="$tmp/os-release"
@@ -174,6 +174,15 @@ volume() { PATH="$tmp/fake:$PATH" cli/kilix-os-volume "$@"; }
 [ "$(volume sinks)" = "* 30% muted  The B  b" ] || fail "volume sinks"
 [ "$(volume set 40)" = "set-sink-volume @DEFAULT_SINK@ 40%" ] || fail "volume set"
 ! volume set 900 2> /dev/null || fail "volume above 150"
+[ "$(volume up)" = "set-sink-mute @DEFAULT_SINK@ 0
+set-sink-volume @DEFAULT_SINK@ 35%" ] || fail "volume up"
+[ "$(volume down)" = "set-sink-volume @DEFAULT_SINK@ 25%" ] || fail "volume down"
+# shellcheck disable=SC2016  # for the stand-in to expand
+printf '#!/bin/sh\nfor last; do :; done; echo "$last"\n' > "$tmp/fake/busctl"; chmod +x "$tmp/fake/busctl"
+mkdir -p "$tmp/sys/backlight/panel"; echo 7500 > "$tmp/sys/backlight/panel/max_brightness"
+bright() { echo "$1" > "$tmp/sys/backlight/panel/brightness"; PATH="$tmp/fake:$PATH" KILIX_OS_SYS="$tmp/sys" cli/kilix-os-brightness "$2"; }
+[ "$(bright 2303 up) $(bright 2303 down) $(bright 7400 up) $(bright 100 down)" = "2678 1928 7500 75" ] || fail "brightness steps"
+rm "$tmp/fake/busctl"
 
 # Notifications: the bus entry is there only when wanted, and belongs to this session.
 mkdir -p "$tmp/run/dbus-1/services"

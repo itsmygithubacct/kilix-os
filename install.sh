@@ -105,7 +105,7 @@ install_files() {
     install -d "$dest/usr/lib/kilix-os" "$dest/etc/kilix-os" \
         "$dest/etc/pam.d" "$dest/usr/lib/systemd/system" "$dest$theme" \
         "$dest/usr/share/kilix-os" "$dest/usr/bin" "$dest/usr/lib/kilix-os/kilix_os"
-    install -m 0755 "$here/cli/kilix-os" "$here/cli/kilix-os-admin" "$here/cli/kilix-os-volume" "$here/cli/kilix-os-notify-service" \
+    install -m 0755 "$here/cli/kilix-os" "$here/cli/kilix-os-admin" "$here/cli/kilix-os-volume" "$here/cli/kilix-os-brightness" "$here/cli/kilix-os-notify-service" \
         "$here/cli/kilix" "$here/session/kilix-os-idle" "$dest/usr/lib/kilix-os/"
     install -m 0644 "$here"/cli/kilix_os/*.py "$dest/usr/lib/kilix-os/kilix_os/"
     # The kilix-os command uses this copy for autologin and the boot picture.

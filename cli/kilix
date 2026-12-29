@@ -13,7 +13,7 @@ usage: kilix COMMAND
   notify TITLE [TEXT]   show a message in the top bar
   remind WHEN     kilix remind in 10 minutes to stretch; alone, lists them
   settings        the kilix-os settings screens
-  volume          the sound mixer; or: kilix volume get, set 30, mute, unmute
+  volume          the sound mixer; or: kilix volume get, set 30, up, down, mute, unmute
   temps, memory   temperatures and fans; what uses memory
   stt, tts        dictation and reading aloud: kilix stt --help
   pty [COMMAND]   the pane broker that keeps shells alive: alone, its session

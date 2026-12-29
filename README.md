@@ -292,6 +292,7 @@ A right-click on any widget but volume opens `kilix-os config`. Hide a widget in
 | `Ctrl+Alt+L` | lock the screen |
 | `Ctrl+Shift+T` | new page |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | previous / next page |
+| Volume and brightness keys | louder, softer, mute; brighter, darker |
 
 ## Troubleshooting
 

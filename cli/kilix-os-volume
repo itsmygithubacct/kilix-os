@@ -1,6 +1,7 @@
 #!/bin/sh
 # Read or set the volume of the default output, for `kilix ask` and `kilix volume`.
 #   get | set PERCENT | mute | unmute | sinks (the default output only)
+#   up | down | toggle: for the volume keys, 5 points at a time and up to 100
 set -eu
 LC_ALL=C; export LC_ALL
 sink=@DEFAULT_SINK@
@@ -19,6 +20,15 @@ case "${1:-}" in
         esac
         [ "$2" -le 150 ] || { echo "the volume goes from 0 to 150" >&2; exit 2; }
         pactl set-sink-volume "$sink" "$2%" ;;
+    up|down)
+        level=$("$0" get) level=${level%%\%*}
+        if [ "$1" = down ]; then level=$((level - 5))
+        elif [ "$level" -lt 95 ]; then level=$((level + 5))
+        elif [ "$level" -lt 100 ]; then level=100; fi    # louder only if set so before
+        [ "$level" -ge 0 ] || level=0
+        [ "$1" = down ] || pactl set-sink-mute "$sink" 0
+        pactl set-sink-volume "$sink" "$level%" ;;
+    toggle) pactl set-sink-mute "$sink" toggle ;;
     mute) pactl set-sink-mute "$sink" 1 ;;
     unmute) pactl set-sink-mute "$sink" 0 ;;
     sinks)
@@ -27,5 +37,5 @@ case "${1:-}" in
             $1 == "Name:" { found = $2 == ENVIRON["NAME"] }
             found && $1 == "Description:" { sub(/^[ \t]*Description: /, ""); print; exit }')
         echo "* $("$0" get)  ${label:-$name}  $name" ;;
-    *) echo "usage: get | set PERCENT | mute | unmute | sinks" >&2; exit 2 ;;
+    *) echo "usage: get | set PERCENT | up | down | mute | unmute | toggle | sinks" >&2; exit 2 ;;
 esac

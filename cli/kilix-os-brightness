@@ -1,0 +1,24 @@
+#!/bin/sh
+# Make the screen brighter or darker: up | down. For the brightness keys.
+# logind makes the change, for whoever is logged in at the screen.
+set -eu
+case "${1:-}" in
+    up|down) ;;
+    *) echo "usage: up | down" >&2; exit 2 ;;
+esac
+for light in "${KILIX_OS_SYS:-/sys/class}"/backlight/*; do
+    [ -r "$light/max_brightness" ] || continue
+    read -r now < "$light/brightness"
+    read -r top < "$light/max_brightness"
+    step=$((top / 20)) low=$((top / 100))
+    [ "$step" -gt 0 ] || step=1
+    [ "$low" -gt 0 ] || low=1    # never quite off
+    if [ "$1" = up ]; then new=$((now + step)); else new=$((now - step)); fi
+    [ "$new" -le "$top" ] || new=$top
+    [ "$new" -ge "$low" ] || new=$low
+    # shellcheck disable=SC2093  # the first screen is the one
+    exec busctl --quiet call org.freedesktop.login1 /org/freedesktop/login1/session/auto \
+        org.freedesktop.login1.Session SetBrightness ssu backlight "${light##*/}" "$new"
+done
+echo "this screen has no brightness control" >&2
+exit 1
