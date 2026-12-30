@@ -140,9 +140,10 @@ def flames_kitten(width=96, height=90):
             heat = ((42 * r + 50 * g + 8 * b) / 25500 - 0.05) / 0.9
             line += "." if a < 128 else f"{round(min(max(heat, 0), 1) * 15):x}"
         lines.append(f'    "{line}",\n')
-    return (f"/* The Kilix fire kitten as heat. Made by art/render.py from kitten.svg. */\n"
+    return (f"/* The Kilix fire kitten as heat, one hex digit a pixel. Made by art/render.py of\n"
+            f" * https://github.com/itsmygithubacct/kilix-os from its art/kitten.svg. */\n"
             f"#define KIT_W {width}\n#define KIT_H {height}\n"
-            f"static const char *const KITTEN[KIT_H] = {{\n{''.join(lines)}}};\n").encode()
+            f"static const char *const KITTEN[KIT_H] = {{\n{''.join(lines)}}};\n")
 
 
 def exports():
@@ -151,13 +152,17 @@ def exports():
         buf = BytesIO()
         image.save(buf, format="PNG", optimize=True)
         yield path, buf.getvalue()
-    yield ROOT / "packaging" / "kilix-native" / "flames-kitten.h", flames_kitten()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare exports without writing")
+    parser.add_argument("--flames-kitten", action="store_true",
+                        help="only print flames-kitten.h, which the screensaver in Kilix has a copy of")
     args = parser.parse_args()
+    if args.flames_kitten:
+        print(flames_kitten(), end="")
+        return
     if not args.check:
         THEME.mkdir(parents=True, exist_ok=True)
     for path, data in exports():

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.1
+
+- Both screensavers need far less of the computer. They send the terminal one
+  small picture a frame instead of a screen full of changing characters. On a
+  laptop with a Celeron N2930 the terminal takes 10% of one core for either,
+  instead of 22% for the Matrix rain and 35% for the flames.
+- The Matrix rain stops at any key, as the flames did, also when it was started
+  by hand in a terminal, and it ends when its terminal goes away.
+- The flames and the Matrix rain now come from Kilix, where `kilix screensaver`
+  has them for every terminal. Needs the new `kilix-native`.
+
 ## 0.9.0
 
 - A screensaver after 5 minutes without key or pointer use: at random the flames

@@ -213,7 +213,7 @@ Other commands:
 | `kilix font-size 13` | the text size, kept for the next login; `+2`, `-2` and `reset` too |
 | `kilix help-search WORDS` | searches the Kilix guides, with the Help add-on |
 | `kilix shell` | bash in this pane |
-| `kilix screensaver` | the screensaver now; `flames` or `matrix` for that one. In a terminal elsewhere, as over SSH, it runs in that terminal, and `q` ends it |
+| `kilix screensaver` | the screensaver now; `flames` or `matrix` for that one. In a terminal elsewhere, as over SSH, it runs in that terminal. Any key ends it |
 
 These control the running Kilix, so they need "Let commands control Kilix panes"
 under Add-ons in `kilix-os config`, which is off by default: `kilix ls`, `focus`,

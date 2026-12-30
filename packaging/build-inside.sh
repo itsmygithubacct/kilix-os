@@ -51,10 +51,9 @@ cd "$work/native/git"
 tree="$work/native/kilix-native-$NATIVE_VERSION"
 mkdir -p "$tree/third_party" "$tree/config"
 cp -r config/screensavers "$tree/config/"
-cp /packaging/kilix-native/flames.c /packaging/kilix-native/flames-kitten.h "$tree/config/screensavers/"
 cp LICENSE "$tree/"
 cp -r debian "$tree/"
-for name in kitty-pty-broker kilix-state; do
+for name in kitty-pty-broker kilix-state kitty-framebuffer; do
     path=third_party/$name
     commit=$(git ls-tree HEAD "$path" | awk '{print $3}')
     fetch "$(git config -f .gitmodules "submodule.$path.url")" "$commit" "$work/native/$name"
@@ -71,7 +70,7 @@ import re
 control = open('debian/control').read().split('\n\n')
 head = control[0].replace('Source: kilix\n', 'Source: kilix-native\n')
 for unused in ('libkilix-encodec', 'libonnxruntime-dev', 'libsamplerate0-dev',
-               'libssl-dev', 'libzstd-dev', 'pkgconf', 'zlib1g-dev'):
+               'libssl-dev', 'libzstd-dev', 'pkgconf'):
     head = re.sub(rf'^ {unused},?\n', '', head, flags=re.M)
 head = re.sub(r',(\nStandards-Version)', r'\1', head)
 body = [p for p in control if p.startswith('Package: kilix-native\n')]
@@ -79,12 +78,12 @@ assert len(body) == 1
 open('debian/control', 'w').write(head + '\n\n' + body[0].rstrip() + '\n')
 text = open('debian/copyright').read().split('\n\n')
 kept = [p for p in text if not p.startswith('Files: third_party/')
-        or p.startswith(('Files: third_party/kitty-pty-broker/', 'Files: third_party/kilix-state/'))]
+        or p.startswith(('Files: third_party/kitty-pty-broker/', 'Files: third_party/kilix-state/',
+                         'Files: third_party/kitty-framebuffer/'))]
 open('debian/copyright', 'w').write('\n\n'.join(kept).rstrip() + '\n')
 PY
 changelog kilix-native "$NATIVE_VERSION" \
-    "  * Build the native helpers alone, from Kilix ${KILIX_COMMIT:0:12}.
-  * Add the flames screensaver." debian/changelog
+    "  * Build the native helpers alone, from Kilix ${KILIX_COMMIT:0:12}." debian/changelog
 dpkg-buildpackage -us -uc
 
 # --- kilix-ask ------------------------------------------------------------

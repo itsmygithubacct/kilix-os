@@ -11,7 +11,7 @@ License:        GPL-3.0-only AND MIT
 URL:            https://github.com/itsmygithubacct/kilix
 Source0:        kilix-native_%{version}.tar.xz
 ExclusiveArch:  x86_64
-BuildRequires:  gcc, make, procps-ng, python3
+BuildRequires:  gcc, make, procps-ng, python3, zlib-ng-compat-devel
 
 %description
 Small C programs that Kilix uses, already built: kitty-pty-broker, which owns
@@ -29,7 +29,9 @@ make -C third_party/kitty-pty-broker BUILD_DIR="$b/broker" \
 make -C third_party/kilix-state BUILD_DIR="$b/state" CFLAGS="$CFLAGS" all
 mkdir -p "$b/screensavers"
 for source in config/screensavers/*.c; do
-    $CC $CFLAGS $LDFLAGS -o "$b/screensavers/$(basename "$source" .c)" "$source"
+    $CC $CFLAGS -pthread -Ithird_party/kitty-framebuffer/include $LDFLAGS \
+        -o "$b/screensavers/$(basename "$source" .c)" "$source" \
+        third_party/kitty-framebuffer/src/kitty_framebuffer.c -lz
 done
 
 %check
